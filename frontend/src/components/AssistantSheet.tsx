@@ -6,7 +6,7 @@ import { Modal } from './Modal'
 type Step = 'starting' | 'recording' | 'thinking' | 'done' | 'error'
 
 const MAX_RECORDING_MS = 15000
-// Recording stops on its own once the speaker has been quiet this long.
+// Recording stops once the speaker has been quiet this long.
 const SILENCE_MS = 1200
 const MIN_SPEECH_MS = 300
 const NO_SPEECH_MS = 8000
@@ -67,7 +67,7 @@ export function AssistantSheet({ onClose, onChanged }: { onClose: () => void; on
 
   // Watches the microphone level and stops once speech is followed by quiet.
   function listenForSilence(mic: MediaStream) {
-    if (!meter || meter.state !== 'running') return // only the Done button, then
+    if (!meter || meter.state !== 'running') return // then only the time limit stops it
     const analyser = meter.createAnalyser()
     analyser.fftSize = 2048
     meter.createMediaStreamSource(mic).connect(analyser)
@@ -170,9 +170,7 @@ export function AssistantSheet({ onClose, onChanged }: { onClose: () => void; on
   }, [start, releaseMic])
 
   const footer =
-    step === 'recording' ? (
-      <button className="btn-primary" onClick={stop}>Done</button>
-    ) : step === 'error' ? (
+    step === 'error' ? (
       <button className="btn-primary" onClick={retry}>Try again</button>
     ) : undefined
 
