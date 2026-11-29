@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { api, getMarket, setMarket, MarketInfo, SectionInfo, ShoppingItem, ShoppingList } from '../api/client'
 import { Modal } from '../components/Modal'
 import { PicnicSheet } from '../components/PicnicSheet'
-import { AssistantSheet } from '../components/AssistantSheet'
+import { AssistantSheet, primeAssistantAudio } from '../components/AssistantSheet'
 import { SectionOrderSheet } from '../components/SectionOrderSheet'
 import { Toast } from '../components/Toast'
 
@@ -436,7 +436,7 @@ export default function Shopping() {
               </button>
             )}
             {assistantEnabled && (
-              <button className="add-btn" title="Assistant (experimental)" onClick={() => setShowAssistant(true)}>
+              <button className="add-btn" title="Assistant (experimental)" onClick={() => { primeAssistantAudio(); setShowAssistant(true) }}>
                 <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
                   <rect x="6.5" y="2.5" width="5" height="8" rx="2.5" stroke="var(--text-on-dark)" strokeWidth="1.5" />
                   <path d="M4 8.5a5 5 0 0010 0M9 13.5V16" stroke="var(--text-on-dark)" strokeWidth="1.5" strokeLinecap="round" />

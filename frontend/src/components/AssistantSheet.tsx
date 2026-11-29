@@ -6,9 +6,31 @@ import { Modal } from './Modal'
 type Step = 'starting' | 'recording' | 'thinking' | 'done' | 'error'
 
 const MAX_RECORDING_MS = 15000
+// Recording stops on its own once the speaker has been quiet this long.
+const SILENCE_MS = 1200
+const MIN_SPEECH_MS = 300
+const NO_SPEECH_MS = 8000
+// How long the reply stays up if it can't be played, before the sheet closes.
+const READ_MS = 2500
 
-// A few silent samples, played from the tap that stops the recording, so iOS
-// lets the same audio element speak the reply once it arrives.
+// iOS only plays audio and analyses the microphone for pages that started
+// doing so from a tap, so both are set up from the tap that opens the sheet.
+let player: HTMLAudioElement | null = null
+let meter: AudioContext | null = null
+
+export function primeAssistantAudio() {
+  if (!player) player = new Audio()
+  player.src = silentWav()
+  player.play().catch(() => {})
+  try {
+    if (!meter || meter.state === 'closed') meter = new AudioContext()
+    meter.resume().catch(() => {})
+  } catch {
+    meter = null
+  }
+}
+
+// A few silent samples, to unlock the audio element.
 function silentWav(): string {
   const samples = 8
   const buffer = new ArrayBuffer(44 + samples * 2)
@@ -28,14 +50,50 @@ export function AssistantSheet({ onClose, onChanged }: { onClose: () => void; on
   const recorder = useRef<MediaRecorder | null>(null)
   const stream = useRef<MediaStream | null>(null)
   const chunks = useRef<Blob[]>([])
-  const audio = useRef<HTMLAudioElement | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const listening = useRef<ReturnType<typeof setInterval> | null>(null)
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const releaseMic = useCallback(() => {
     if (timer.current) clearTimeout(timer.current)
+    if (listening.current) clearInterval(listening.current)
+    listening.current = null
     stream.current?.getTracks().forEach(t => t.stop())
     stream.current = null
+    // Closed before the reply plays, so iOS doesn't send it to the earpiece.
+    meter?.close().catch(() => {})
+    meter = null
   }, [])
+
+  // Watches the microphone level and stops once speech is followed by quiet.
+  function listenForSilence(mic: MediaStream) {
+    if (!meter || meter.state !== 'running') return // only the Done button, then
+    const analyser = meter.createAnalyser()
+    analyser.fftSize = 2048
+    meter.createMediaStreamSource(mic).connect(analyser)
+    const samples = new Float32Array(analyser.fftSize)
+    const started = Date.now()
+    let floor = 0.01
+    let spoken = 0
+    let quietSince = 0
+    listening.current = setInterval(() => {
+      analyser.getFloatTimeDomainData(samples)
+      let sum = 0
+      for (const x of samples) sum += x * x
+      const level = Math.sqrt(sum / samples.length)
+      const now = Date.now()
+      if (level > Math.max(0.02, floor * 3)) {
+        spoken += 100
+        quietSince = 0
+      } else {
+        floor = floor * 0.95 + level * 0.05 // follows the room's background noise
+        if (!quietSince) quietSince = now
+      }
+      if (spoken >= MIN_SPEECH_MS ? quietSince && now - quietSince >= SILENCE_MS : now - started >= NO_SPEECH_MS) {
+        stop()
+      }
+    }, 100)
+  }
 
   async function send(blob: Blob) {
     setStep('thinking')
@@ -44,9 +102,14 @@ export function AssistantSheet({ onClose, onChanged }: { onClose: () => void; on
       setReply(res)
       setStep('done')
       if (res.changed) onChanged()
-      if (res.audio && audio.current) {
-        audio.current.src = `data:audio/mp3;base64,${res.audio}`
-        audio.current.play().catch(() => {})
+      // The sheet closes once the reply has been spoken.
+      const closeLater = () => { closeTimer.current = setTimeout(onClose, READ_MS) }
+      if (res.audio && player) {
+        player.onended = () => onClose()
+        player.src = `data:audio/mp3;base64,${res.audio}`
+        player.play().catch(closeLater)
+      } else {
+        closeLater()
       }
     } catch (e) {
       setError(String(e))
@@ -72,6 +135,7 @@ export function AssistantSheet({ onClose, onChanged }: { onClose: () => void; on
       rec.start()
       setStep('recording')
       timer.current = setTimeout(() => stop(), MAX_RECORDING_MS)
+      listenForSilence(mic)
     } catch (e) {
       releaseMic()
       setError(window.isSecureContext ? `Microphone unavailable: ${e}` : 'The microphone needs HTTPS.')
@@ -81,11 +145,12 @@ export function AssistantSheet({ onClose, onChanged }: { onClose: () => void; on
   }, [releaseMic])
 
   function stop() {
-    if (!audio.current) {
-      audio.current = new Audio(silentWav())
-      audio.current.play().catch(() => {})
-    }
     if (recorder.current?.state === 'recording') recorder.current.stop()
+  }
+
+  function retry() {
+    primeAssistantAudio()
+    start()
   }
 
   useEffect(() => {
@@ -96,15 +161,19 @@ export function AssistantSheet({ onClose, onChanged }: { onClose: () => void; on
         recorder.current.stop()
       }
       releaseMic()
-      audio.current?.pause()
+      if (closeTimer.current) clearTimeout(closeTimer.current)
+      if (player) {
+        player.onended = null
+        player.pause()
+      }
     }
   }, [start, releaseMic])
 
   const footer =
     step === 'recording' ? (
       <button className="btn-primary" onClick={stop}>Done</button>
-    ) : step === 'done' || step === 'error' ? (
-      <button className="btn-primary" onClick={start}>Ask again</button>
+    ) : step === 'error' ? (
+      <button className="btn-primary" onClick={retry}>Try again</button>
     ) : undefined
 
   return (

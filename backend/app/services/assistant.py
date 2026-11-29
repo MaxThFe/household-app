@@ -30,13 +30,13 @@ no unit. Put food and drink in "supermarket" and things like cleaning
 products, toiletries and kitchen roll in "household", unless the user names a
 category on the list.
 
-To remove or change items, use the ids from the current list. When one item
-on the list matches what the user means, act on it; ask only when several
-match or none does.
+To remove or change items, use the ids from the current list. Never ask the
+user anything: when several items could match, act on the most likely one;
+when nothing on the list matches, change nothing and say so.
 
 When you are done, answer in one short spoken sentence, with no markdown or
 lists, saying what changed ("Added milk and two eggs."), what was already on
-the list, or what you need to know.
+the list, or what you could not do.
 """
 
 _ITEM = {
