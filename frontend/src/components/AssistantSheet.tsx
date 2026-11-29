@@ -7,18 +7,40 @@ type Step = 'starting' | 'recording' | 'thinking' | 'done' | 'error'
 
 const MAX_RECORDING_MS = 15000
 
-// A few silent samples, played from the tap that stops the recording, so iOS
-// lets the same audio element speak the reply once it arrives.
-function silentWav(): string {
-  const samples = 8
-  const buffer = new ArrayBuffer(44 + samples * 2)
-  const v = new DataView(buffer)
-  const text = (at: number, s: string) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)))
-  text(0, 'RIFF'); v.setUint32(4, 36 + samples * 2, true); text(8, 'WAVE')
-  text(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true)
-  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true)
-  text(36, 'data'); v.setUint32(40, samples * 2, true)
-  return 'data:audio/wav;base64,' + btoa(String.fromCharCode(...new Uint8Array(buffer)))
+// Plays the spoken reply as it streams in: each chunk of 16-bit PCM is queued
+// straight after the one before, so the first words play within a moment.
+async function playStream(ctx: AudioContext, res: Response) {
+  if (!res.ok || !res.body) return
+  const rate = Number(res.headers.get('X-Sample-Rate')) || 24000
+  const reader = res.body.getReader()
+  let at = ctx.currentTime + 0.1
+  let carry: Uint8Array | null = null
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done || ctx.state === 'closed') break
+    let bytes = value
+    if (carry) {
+      bytes = new Uint8Array(carry.length + value.length)
+      bytes.set(carry)
+      bytes.set(value, carry.length)
+      carry = null
+    }
+    if (bytes.length % 2) {
+      carry = bytes.slice(-1)
+      bytes = bytes.slice(0, -1)
+    }
+    if (!bytes.length) continue
+    const samples = new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
+    const buffer = ctx.createBuffer(1, bytes.length / 2, rate)
+    const channel = buffer.getChannelData(0)
+    for (let i = 0; i < channel.length; i++) channel[i] = samples.getInt16(i * 2, true) / 32768
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.connect(ctx.destination)
+    at = Math.max(at, ctx.currentTime + 0.02)
+    source.start(at)
+    at += buffer.duration
+  }
 }
 
 export function AssistantSheet({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
@@ -28,7 +50,7 @@ export function AssistantSheet({ onClose, onChanged }: { onClose: () => void; on
   const recorder = useRef<MediaRecorder | null>(null)
   const stream = useRef<MediaStream | null>(null)
   const chunks = useRef<Blob[]>([])
-  const audio = useRef<HTMLAudioElement | null>(null)
+  const audio = useRef<AudioContext | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const releaseMic = useCallback(() => {
@@ -44,9 +66,9 @@ export function AssistantSheet({ onClose, onChanged }: { onClose: () => void; on
       setReply(res)
       setStep('done')
       if (res.changed) onChanged()
-      if (res.audio && audio.current) {
-        audio.current.src = `data:audio/mp3;base64,${res.audio}`
-        audio.current.play().catch(() => {})
+      if (res.reply && audio.current) {
+        const ctx = audio.current
+        api.assistant.speech(res.reply).then(r => playStream(ctx, r)).catch(() => {})
       }
     } catch (e) {
       setError(String(e))
@@ -81,10 +103,9 @@ export function AssistantSheet({ onClose, onChanged }: { onClose: () => void; on
   }, [releaseMic])
 
   function stop() {
-    if (!audio.current) {
-      audio.current = new Audio(silentWav())
-      audio.current.play().catch(() => {})
-    }
+    // Made from this tap, so iOS lets it play the reply later.
+    if (!audio.current) audio.current = new AudioContext()
+    audio.current.resume().catch(() => {})
     if (recorder.current?.state === 'recording') recorder.current.stop()
   }
 
@@ -96,7 +117,8 @@ export function AssistantSheet({ onClose, onChanged }: { onClose: () => void; on
         recorder.current.stop()
       }
       releaseMic()
-      audio.current?.pause()
+      audio.current?.close().catch(() => {})
+      audio.current = null
     }
   }, [start, releaseMic])
 

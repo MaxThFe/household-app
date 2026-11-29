@@ -94,7 +94,6 @@ export interface AssistantReply {
   reply: string
   actions: string[]
   changed: boolean
-  audio: string // base64 mp3, empty if speech failed
 }
 
 export interface SectionInfo {
@@ -457,6 +456,13 @@ export const api = {
         method: 'POST',
         headers: { 'X-User': getUser(), 'Content-Type': audio.type || 'audio/webm' },
         body: audio,
+      }),
+    // Raw 16-bit mono PCM, streamed; the caller reads the body as it arrives.
+    speech: (text: string) =>
+      fetch(`${BASE}/assistant/speech`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ text }),
       }),
   },
 

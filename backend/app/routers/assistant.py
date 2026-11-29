@@ -1,6 +1,7 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.core.auth import require_auth
@@ -22,7 +23,6 @@ class AssistantResponse(BaseModel):
     reply: str
     actions: list[str]
     changed: bool
-    audio: str  # base64 mp3, empty if speech failed
 
 
 class TextCommand(BaseModel):
@@ -40,13 +40,9 @@ async def _answer(request: Request, user: str, transcript: str) -> AssistantResp
     except Exception as e:
         log.exception("assistant failed")
         raise HTTPException(status_code=502, detail=f"Assistant failed: {e}")
-    try:
-        result.audio = await assistant.speak(result.reply)
-    except Exception:
-        log.exception("assistant speech failed")  # the text reply still stands
     return AssistantResponse(
         transcript=result.transcript, reply=result.reply, actions=result.actions,
-        changed=result.changed, audio=result.audio,
+        changed=result.changed,
     )
 
 
@@ -76,3 +72,23 @@ async def text_command(body: TextCommand, request: Request, user: str = Depends(
     if not assistant.enabled():
         raise HTTPException(status_code=503, detail="Assistant is not configured")
     return await _answer(request, user, body.text.strip())
+
+
+class SpeechRequest(BaseModel):
+    text: str
+
+
+@router.post("/speech")
+async def speech(body: SpeechRequest, _=Depends(require_auth)):
+    """Speaks the reply as raw PCM, streamed so playback starts on the first chunk."""
+    if not assistant.enabled():
+        raise HTTPException(status_code=503, detail="Assistant is not configured")
+    return StreamingResponse(
+        assistant.stream_speech(body.text[:500]),
+        media_type="application/octet-stream",
+        headers={
+            "X-Sample-Rate": str(assistant.SPEECH_SAMPLE_RATE),
+            "X-Accel-Buffering": "no",  # nginx passes chunks on as they come
+            "Cache-Control": "no-cache",
+        },
+    )
