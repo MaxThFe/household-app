@@ -5,6 +5,7 @@ that edits the list through the app's own shopping endpoints, and the model's
 reply is spoken back.
 """
 
+import base64
 import json
 import logging
 from dataclasses import dataclass, field
@@ -101,6 +102,7 @@ class Result:
     transcript: str
     reply: str
     actions: list[str] = field(default_factory=list)
+    audio: str = ""  # base64 mp3
 
     @property
     def changed(self) -> bool:
@@ -130,20 +132,15 @@ async def transcribe(audio: bytes, filename: str, content_type: str) -> str:
     return res.text.strip()
 
 
-# Raw 16-bit mono PCM at this rate, so the browser can play it as it arrives.
-SPEECH_SAMPLE_RATE = 24000
-
-
-async def stream_speech(text: str):
-    async with _client().audio.speech.with_streaming_response.create(
+async def speak(text: str) -> str:
+    res = await _client().audio.speech.create(
         model=settings.tts_model,
         voice=settings.tts_voice,
         input=text,
         instructions=settings.tts_instructions,
-        response_format="pcm",
-    ) as res:
-        async for chunk in res.iter_bytes(4800):
-            yield chunk
+        response_format="mp3",
+    )
+    return base64.b64encode(res.content).decode()
 
 
 def _list_for_prompt(shopping: dict) -> str:
