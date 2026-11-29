@@ -744,3 +744,16 @@ input, textarea {
   color: var(--accent-purple);
   font-weight: 500;
 }
+
+/* Experimental voice assistant */
+.assistant-rec-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent-red);
+  animation: assistant-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes assistant-pulse {
+  50% { opacity: 0.3; }
+}

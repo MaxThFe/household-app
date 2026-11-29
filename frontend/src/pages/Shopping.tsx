@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { api, getMarket, setMarket, MarketInfo, SectionInfo, ShoppingItem, ShoppingList } from '../api/client'
 import { Modal } from '../components/Modal'
 import { PicnicSheet } from '../components/PicnicSheet'
+import { AssistantSheet } from '../components/AssistantSheet'
 import { SectionOrderSheet } from '../components/SectionOrderSheet'
 import { Toast } from '../components/Toast'
 
@@ -318,6 +319,8 @@ export default function Shopping() {
   const [market, setMarketState] = useState(getMarket())
   const [showPicnic, setShowPicnic] = useState(false)
   const [picnicQuestions, setPicnicQuestions] = useState(0)
+  const [assistantEnabled, setAssistantEnabled] = useState(false)
+  const [showAssistant, setShowAssistant] = useState(false)
   const pendingTimers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map())
 
   const loadList = useCallback(() => {
@@ -326,6 +329,7 @@ export default function Shopping() {
   }, [])
 
   useEffect(() => { loadList() }, [loadList])
+  useEffect(() => { api.assistant.status().then(s => setAssistantEnabled(s.enabled)).catch(() => {}) }, [])
 
   function selectMarket(slug: string) {
     setMarketState(slug)
@@ -431,6 +435,14 @@ export default function Shopping() {
                 )}
               </button>
             )}
+            {assistantEnabled && (
+              <button className="add-btn" title="Assistant (experimental)" onClick={() => setShowAssistant(true)}>
+                <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+                  <rect x="6.5" y="2.5" width="5" height="8" rx="2.5" stroke="var(--text-on-dark)" strokeWidth="1.5" />
+                  <path d="M4 8.5a5 5 0 0010 0M9 13.5V16" stroke="var(--text-on-dark)" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              </button>
+            )}
             <button className="add-btn" title="Add item" onClick={() => setShowAddModal(true)}>
               <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
                 <path d="M9 3v12M3 9h12" stroke="var(--text-on-dark)" strokeWidth="1.5" strokeLinecap="round" />
@@ -493,6 +505,8 @@ export default function Shopping() {
           onSaved={loadList}
         />
       )}
+
+      {showAssistant && <AssistantSheet onClose={() => setShowAssistant(false)} onChanged={loadList} />}
 
       {showPicnic && <PicnicSheet onClose={() => { setShowPicnic(false); loadList() }} />}
 

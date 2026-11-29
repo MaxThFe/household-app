@@ -89,6 +89,14 @@ export interface ShoppingItem {
   section: string
 }
 
+export interface AssistantReply {
+  transcript: string
+  reply: string
+  actions: string[]
+  changed: boolean
+  audio: string // base64 mp3, empty if speech failed
+}
+
 export interface SectionInfo {
   slug: string
   label: string
@@ -439,6 +447,16 @@ export const api = {
         method: 'PUT',
         headers: authHeaders(),
         body: JSON.stringify({ market, order }),
+      }),
+  },
+
+  assistant: {
+    status: () => request<{ enabled: boolean }>(`${BASE}/assistant/status`),
+    send: (audio: Blob) =>
+      request<AssistantReply>(`${BASE}/assistant`, {
+        method: 'POST',
+        headers: { 'X-User': getUser(), 'Content-Type': audio.type || 'audio/webm' },
+        body: audio,
       }),
   },
 

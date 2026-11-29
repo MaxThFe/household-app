@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.database import init_db
 from app.core.timeseries import init_timeseries_db
-from app.routers import calendar, meals, picnic, recipes, sensors, shopping, spending, tasks, thermostats, vacuum
+from app.routers import assistant, calendar, meals, picnic, recipes, sensors, shopping, spending, tasks, thermostats, vacuum
 from app.services.ble_sensors import run_ble_sensor_loop
 from app.services.grocery_sync import run_grocery_sync_loop
 from app.services.ics_sync import run_ics_sync_loop
@@ -60,6 +60,7 @@ app.include_router(tasks.router, prefix="/api/v1")
 app.include_router(picnic.router, prefix="/api/v1")
 app.include_router(thermostats.router, prefix="/api/v1")
 app.include_router(spending.router, prefix="/api/v1")
+app.include_router(assistant.router, prefix="/api/v1")
 
 
 @app.get("/health")
