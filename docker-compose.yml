@@ -20,18 +20,3 @@ services:
     depends_on:
       - backend
 
-  # Experimental voice assistant: local speech-to-text (Whisper) and
-  # text-to-speech (Piper).
-  speech:
-    image: ghcr.io/speaches-ai/speaches:latest-cpu@sha256:21e3df06d842fb7802ab470dd77c25f0e8c0d22950e8d8c6ae886e851af53ef8
-    restart: unless-stopped
-    environment:
-      - ENABLE_UI=false
-      - LOG_LEVEL=info
-      - WHISPER__COMPUTE_TYPE=int8
-      - WHISPER__TTL=-1
-    volumes:
-      - speech-models:/home/ubuntu/.cache/huggingface/hub
-
-volumes:
-  speech-models:

@@ -49,7 +49,7 @@ docker compose exec backend python grocery_setup.py ah|lidl <user-name> '<app li
 
 ### Voice assistant (experimental)
 
-A microphone button on the shopping list takes spoken commands ("add two litres of milk, take the dill off"). Speech is transcribed and spoken back by a local [speaches](https://github.com/speaches-ai/speaches) container (Whisper and Piper); an OpenAI model makes the changes, with the key set for Picnic. The first command downloads the speech models (about 500 MB). The browser only allows the microphone over HTTPS or on localhost.
+A microphone button on the shopping list takes spoken commands ("add two litres of milk, take the dill off"). It runs on OpenAI (transcription, a small model that makes the changes, and speech for the reply), with the key set for Picnic. The browser only allows the microphone over HTTPS or on localhost.
 
 ## Local development
 

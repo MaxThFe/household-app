@@ -60,13 +60,13 @@ class Settings(BaseSettings):
     # OpenAI maps shopping items to Picnic products; each mapping is cached.
     openai_api_key: str = ""
     openai_model: str = "gpt-6-luna"
-    # Experimental voice assistant on the shopping list: speech in and out runs
-    # on the local speaches container, the thinking on a cheap OpenAI model.
-    speech_url: str = "http://speech:8000"
+    # Experimental voice assistant on the shopping list, all on OpenAI with the
+    # key above: speech in, a cheap model to make the changes, speech out.
     assistant_model: str = "gpt-5.4-mini"
-    stt_model: str = "Systran/faster-whisper-small.en"
-    tts_model: str = "speaches-ai/piper-en_US-amy-medium"
-    tts_voice: str = "amy"
+    stt_model: str = "gpt-4o-mini-transcribe"
+    tts_model: str = "gpt-4o-mini-tts"
+    tts_voice: str = "marin"
+    tts_instructions: str = "Friendly and brief, like a helpful housemate."
 
 
 settings = Settings()

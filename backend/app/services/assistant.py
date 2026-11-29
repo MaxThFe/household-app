@@ -1,8 +1,8 @@
 """Experimental voice assistant for the shopping list.
 
-Speech goes to a local speaches container for transcription, the transcript to
-an OpenAI model that edits the list through the app's own shopping endpoints,
-and the model's reply back to speaches to be spoken.
+Everything runs on OpenAI: speech is transcribed, the transcript goes to a model
+that edits the list through the app's own shopping endpoints, and the model's
+reply is spoken back.
 """
 
 import base64
@@ -110,11 +110,10 @@ class Result:
 
 
 def enabled() -> bool:
-    return bool(settings.speech_url and settings.openai_api_key)
+    return bool(settings.openai_api_key)
 
 
 _llm = None
-_models_ready = False
 
 
 def _client():
@@ -126,46 +125,22 @@ def _client():
     return _llm
 
 
-def _speech() -> httpx.AsyncClient:
-    return httpx.AsyncClient(base_url=settings.speech_url, timeout=120)
-
-
-async def _ensure_models(speech: httpx.AsyncClient) -> None:
-    # speaches only serves models it has downloaded; asking again is a no-op.
-    global _models_ready
-    if _models_ready:
-        return
-    for model in (settings.stt_model, settings.tts_model):
-        (await speech.post(f"/v1/models/{model}", timeout=600)).raise_for_status()
-    _models_ready = True
-
-
 async def transcribe(audio: bytes, filename: str, content_type: str) -> str:
-    async with _speech() as speech:
-        await _ensure_models(speech)
-        res = await speech.post(
-            "/v1/audio/transcriptions",
-            files={"file": (filename, audio, content_type)},
-            data={"model": settings.stt_model, "language": "en"},
-        )
-        res.raise_for_status()
-        return res.json()["text"].strip()
+    res = await _client().audio.transcriptions.create(
+        model=settings.stt_model, file=(filename, audio, content_type), language="en",
+    )
+    return res.text.strip()
 
 
 async def speak(text: str) -> str:
-    async with _speech() as speech:
-        await _ensure_models(speech)
-        res = await speech.post(
-            "/v1/audio/speech",
-            json={
-                "model": settings.tts_model,
-                "voice": settings.tts_voice,
-                "input": text,
-                "response_format": "mp3",
-            },
-        )
-        res.raise_for_status()
-        return base64.b64encode(res.content).decode()
+    res = await _client().audio.speech.create(
+        model=settings.tts_model,
+        voice=settings.tts_voice,
+        input=text,
+        instructions=settings.tts_instructions,
+        response_format="mp3",
+    )
+    return base64.b64encode(res.content).decode()
 
 
 def _list_for_prompt(shopping: dict) -> str:
