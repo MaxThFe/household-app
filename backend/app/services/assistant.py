@@ -195,6 +195,24 @@ async def _run_tool(api: httpx.AsyncClient, name: str, args: dict, names: dict[i
     return json.dumps(results), actions
 
 
+def _failed(output: str) -> bool:
+    data = json.loads(output)
+    return isinstance(data, dict) or any(not r.get("ok") for r in data)
+
+
+def _summary(actions: list[str]) -> str:
+    """Groups actions by verb: "Added milk and 2 eggs. Removed bread."""
+    groups: dict[str, list[str]] = {}
+    for action in actions:
+        verb, _, rest = action.partition(" ")
+        groups.setdefault(verb, []).append(rest)
+    sentences = []
+    for verb, things in groups.items():
+        joined = things[0] if len(things) == 1 else ", ".join(things[:-1]) + " and " + things[-1]
+        sentences.append(f"{verb} {joined}.")
+    return " ".join(sentences) or "Done."
+
+
 async def respond(app, user: str, transcript: str) -> Result:
     """Let the model act on the shopping list for what the user said."""
     result = Result(transcript=transcript, reply="")
@@ -220,21 +238,28 @@ async def respond(app, user: str, transcript: str) -> Result:
                 instructions=INSTRUCTIONS,
                 input=conversation,
                 tools=TOOLS,
-                reasoning={"effort": "low"},
+                reasoning={"effort": "none"},
             )
             conversation += response.output
             calls = [out for out in response.output if out.type == "function_call"]
             if not calls:
                 result.reply = response.output_text.strip()
                 break
+            failed = False
             for call in calls:
                 args = json.loads(call.arguments)
                 output, actions = await _run_tool(api, call.name, args, names)
                 log.info("assistant tool %s %s -> %s", call.name, call.arguments, output)
                 result.actions += actions
+                failed = failed or _failed(output)
                 conversation.append({"type": "function_call_output", "call_id": call.call_id, "output": output})
+            # When every change went through, say so ourselves rather than wait
+            # several seconds for the model to word it; only a failure goes back.
+            if not failed:
+                result.reply = _summary(result.actions)
+                break
 
     if not result.reply:
-        result.reply = ". ".join(result.actions) + "." if result.actions else "Sorry, something went wrong."
+        result.reply = _summary(result.actions) if result.actions else "Sorry, something went wrong."
     log.info("assistant %s: %r -> %r", user, transcript, result.reply)
     return result
