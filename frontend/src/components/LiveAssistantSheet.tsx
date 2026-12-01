@@ -9,10 +9,12 @@ type Step = 'connecting' | 'listening' | 'hearing' | 'replying' | 'error'
 type Line = { who: 'you' | 'assistant'; text: string }
 
 const RATE = 24000
-// The sheet closes once nobody has spoken for this long after a reply, or
-// before anything was said at all.
-const IDLE_MS = 6000
+// The sheet closes this long after the reply has played, or when nothing
+// has been said for NO_SPEECH_MS.
+const DONE_MS = 1500
 const NO_SPEECH_MS = 10000
+// Up to ~15 s of speech is held while the connection opens.
+const MAX_PENDING = 375
 // The microphone stays muted while the reply plays, and a little after, so
 // the model doesn't hear itself on phones without good echo cancellation.
 const ECHO_TAIL_S = 0.3
@@ -126,11 +128,11 @@ export function LiveAssistantSheet({ onClose, onChanged }: { onClose: () => void
     }
   }
 
-  // Once the model is done and its reply has played, wait for the next thing.
+  // One question, one answer: once the reply has played, the sheet closes.
   function afterReply() {
     if (!turnDone.current || playing.current.length) return
-    setStep('listening')
-    closeAfter(IDLE_MS)
+    hangUp()
+    closeAfter(DONE_MS)
   }
 
   const start = useCallback(async () => {
@@ -139,21 +141,82 @@ export function LiveAssistantSheet({ onClose, onChanged }: { onClose: () => void
     setLines([])
     setActions([])
     setError('')
+    turnDone.current = false
+
+    // The connection to the model takes a moment, so it opens alongside the
+    // microphone; anything said before it is ready waits here and goes after.
+    const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
+    const ws = new WebSocket(`${scheme}://${location.host}/api/v1/assistant/live?user=${encodeURIComponent(getUser())}`)
+    ws.binaryType = 'arraybuffer'
+    socket.current = ws
+    let ready = false
+    const pending: ArrayBuffer[] = []
+
+    ws.onmessage = e => {
+      if (typeof e.data !== 'string') {
+        play(e.data)
+        setStep('replying')
+        return
+      }
+      const msg = JSON.parse(e.data)
+      switch (msg.type) {
+        case 'ready':
+          ready = true
+          pending.splice(0).forEach(chunk => ws.send(chunk))
+          break
+        case 'speech':
+          stopIdle()
+          setStep('hearing')
+          break
+        case 'transcript':
+          if (msg.text) setLines(l => [...l, { who: 'you', text: msg.text }])
+          break
+        case 'reply':
+          if (msg.text) setLines(l => [...l, { who: 'assistant', text: msg.text }])
+          break
+        case 'actions':
+          setActions(a => [...a, ...msg.actions])
+          handlers.current.onChanged()
+          break
+        case 'turn_done':
+          turnDone.current = true
+          afterReply()
+          break
+        case 'error':
+          setError(msg.message)
+          break
+      }
+    }
+    ws.onclose = e => {
+      if (socket.current !== ws) return
+      socket.current = null
+      if (e.code === 4401) { setError('Unknown user.'); setStep('error'); return }
+      if (e.code === 4503) { setError('The live assistant is not configured.'); setStep('error'); return }
+      // The session ended on the server (time limit or failure); finish the reply first.
+      const left = ctx ? Math.max(0, playEnd.current - ctx.currentTime) * 1000 : 0
+      closeAfter(left + 1500)
+    }
+    ws.onerror = () => {
+      setError('Could not reach the assistant.')
+      setStep('error')
+    }
+
     try {
       if (!ctx || ctx.state === 'closed') ctx = new AudioContext()
-      await ctx.resume()
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      })
-      mic.current = stream
       const url = URL.createObjectURL(new Blob([CAPTURE_WORKLET], { type: 'application/javascript' }))
-      await ctx.audioWorklet.addModule(url).catch(() => {}) // already added on an earlier open
+      const [stream] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        }),
+        ctx.resume(),
+        ctx.audioWorklet.addModule(url).catch(() => {}), // already added on an earlier open
+      ])
       URL.revokeObjectURL(url)
-
-      const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
-      const ws = new WebSocket(`${scheme}://${location.host}/api/v1/assistant/live?user=${encodeURIComponent(getUser())}`)
-      ws.binaryType = 'arraybuffer'
-      socket.current = ws
+      if (socket.current !== ws) { // closed meanwhile
+        stream.getTracks().forEach(t => t.stop())
+        return
+      }
+      mic.current = stream
 
       const source = ctx.createMediaStreamSource(stream)
       const capture = new AudioWorkletNode(ctx, 'capture')
@@ -162,63 +225,13 @@ export function LiveAssistantSheet({ onClose, onChanged }: { onClose: () => void
       sink.gain.value = 0
       source.connect(capture).connect(sink).connect(ctx.destination)
       nodes.current = [source, capture, sink]
-      let ready = false
       capture.port.onmessage = e => {
-        if (!ready || !ctx || ws.readyState !== WebSocket.OPEN) return
-        if (ctx.currentTime < playEnd.current + ECHO_TAIL_S) return // muted while replying
-        ws.send(e.data)
+        if (!ctx || ctx.currentTime < playEnd.current + ECHO_TAIL_S) return // muted while replying
+        if (ready && ws.readyState === WebSocket.OPEN) ws.send(e.data)
+        else if (pending.length < MAX_PENDING) pending.push(e.data)
       }
-
-      ws.onmessage = e => {
-        if (typeof e.data !== 'string') {
-          play(e.data)
-          setStep('replying')
-          return
-        }
-        const msg = JSON.parse(e.data)
-        switch (msg.type) {
-          case 'ready':
-            ready = true
-            setStep('listening')
-            closeAfter(NO_SPEECH_MS)
-            break
-          case 'speech':
-            stopIdle()
-            turnDone.current = false
-            setStep('hearing')
-            break
-          case 'transcript':
-            if (msg.text) setLines(l => [...l, { who: 'you', text: msg.text }])
-            break
-          case 'reply':
-            if (msg.text) setLines(l => [...l, { who: 'assistant', text: msg.text }])
-            break
-          case 'actions':
-            setActions(a => [...a, ...msg.actions])
-            handlers.current.onChanged()
-            break
-          case 'turn_done':
-            turnDone.current = true
-            afterReply()
-            break
-          case 'error':
-            setError(msg.message)
-            break
-        }
-      }
-      ws.onclose = e => {
-        if (socket.current !== ws) return
-        socket.current = null
-        if (e.code === 4401) { setError('Unknown user.'); setStep('error'); return }
-        if (e.code === 4503) { setError('The live assistant is not configured.'); setStep('error'); return }
-        // The session ended on the server (time limit or failure); finish the reply first.
-        const left = ctx ? Math.max(0, playEnd.current - ctx.currentTime) * 1000 : 0
-        closeAfter(left + 1500)
-      }
-      ws.onerror = () => {
-        setError('Could not reach the assistant.')
-        setStep('error')
-      }
+      setStep(s => (s === 'connecting' ? 'listening' : s))
+      closeAfter(NO_SPEECH_MS)
     } catch (e) {
       hangUp()
       setError(window.isSecureContext ? `Microphone unavailable: ${e}` : 'The microphone needs HTTPS.')
@@ -243,7 +256,7 @@ export function LiveAssistantSheet({ onClose, onChanged }: { onClose: () => void
 
   const status = {
     connecting: 'Connecting…',
-    listening: lines.length ? 'Listening… anything else?' : 'Listening… say what to add, change or remove.',
+    listening: 'Listening… say what to add, change or remove.',
     hearing: 'Listening…',
     replying: '',
     error: '',

@@ -51,7 +51,7 @@ docker compose exec backend python grocery_setup.py ah|lidl <user-name> '<app li
 
 A microphone button on the shopping list takes spoken commands ("add two litres of milk, take the dill off"). It runs on OpenAI with the key set for Picnic, in one of two modes (`HT_ASSISTANT_MODE`):
 
-- `live` (default): a back-and-forth conversation with a speech-to-speech model (`HT_LIVE_MODEL`, OpenAI Realtime). The browser streams the microphone over a WebSocket (`/api/v1/assistant/live`) and the backend relays it to the model and runs its changes to the list. The sheet closes once nobody has spoken for a few seconds after a reply. Sessions are capped at `HT_LIVE_MAX_SECONDS`. Only OpenAI is implemented so far (`HT_LIVE_PROVIDER=openai`); Gemini Live can be added in `backend/app/services/live.py`.
+- `live` (default): a speech-to-speech model (`HT_LIVE_MODEL`, OpenAI Realtime) hears the command and answers out loud. The browser streams the microphone over a WebSocket (`/api/v1/assistant/live`) and the backend relays it to the model and runs its changes to the list. Recording starts on the tap, while the connection still opens, and the sheet closes once the reply has played. Sessions are capped at `HT_LIVE_MAX_SECONDS`. Only OpenAI is implemented so far (`HT_LIVE_PROVIDER=openai`); Gemini Live can be added in `backend/app/services/live.py`.
 - `pipeline`: one command at a time: transcription, a small model that makes the changes, and speech for the reply.
 
 The browser only allows the microphone over HTTPS or on localhost.
