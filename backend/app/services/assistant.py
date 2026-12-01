@@ -1,42 +1,62 @@
 """Experimental voice assistant for the shopping list.
 
-Everything runs on OpenAI: speech is transcribed, the transcript goes to a model
-that edits the list through the app's own shopping endpoints, and the model's
-reply is spoken back.
+The browser talks to a live speech-to-speech model. It opens a WebSocket to
+the backend and streams its microphone as raw 16-bit mono PCM at 24 kHz in
+binary frames; the backend relays it to the model, runs the model's changes
+through the app's own shopping endpoints, and sends the model's speech back
+the same way. Everything else goes as JSON text frames:
+
+  to the browser    {"type": "ready"}                      the model is listening
+                    {"type": "speech"}                     the user started talking
+                    {"type": "transcript", "text": ...}    what the user said
+                    {"type": "reply", "text": ...}         what the model said
+                    {"type": "actions", "actions": [...]}  changes to the list
+                    {"type": "turn_done"}                  the model has finished its turn
+                    {"type": "error", "message": ...}
+  from the browser  {"type": "end"}                        hang up
+
+The provider sits behind run(), so another live API (Gemini Live) only needs a
+function of its own; the browser and the tools stay the same.
 """
 
+import asyncio
 import base64
 import json
 import logging
-from dataclasses import dataclass, field
+from typing import Awaitable, Callable
 
 import httpx
+from fastapi import WebSocket, WebSocketDisconnect
 
 from app.core.config import settings
 
 log = logging.getLogger(__name__)
 
-MAX_TURNS = 5
+SAMPLE_RATE = 24000
 
 INSTRUCTIONS = """\
-You run the shared shopping list of a two-person household, by voice. The
-user's words come from speech recognition, so read past small mistakes.
+You run the shared shopping list of a two-person household, by voice, talking
+with {user}. Speak English, briefly and warmly, like a helpful housemate.
 
-Change the list with the tools; never claim a change you did not make. Name
-items the way the list already does: short, with a capital first letter, like
-"Milk" or "Cherry tomatoes". Give a quantity only when the user says one, and
-a unit only for measures like g, kg or l; plain counts ("a dozen eggs") have
-no unit. Put food and drink in "supermarket" and things like cleaning
-products, toiletries and kitchen roll in "household", unless the user names a
-category on the list.
+Change the list with the tools, calling them straight away without saying
+anything first; never claim a change you did not make. Name items the way the
+list already does: short, with a capital first letter, like "Milk" or "Cherry
+tomatoes". Give a quantity only when the user says one, and a unit only for
+measures like g, kg or l; plain counts ("a dozen eggs") have no unit. Put food
+and drink in "supermarket" and things like cleaning products, toiletries and
+kitchen roll in "household", unless the user names a category on the list.
 
-To remove or change items, use the ids from the current list. Never ask the
-user anything: when several items could match, act on the most likely one;
-when nothing on the list matches, change nothing and say so.
+To remove or change items, use the ids from the list below or from the
+results of your own tool calls. When several items could match, act on the
+most likely one; when nothing on the list matches, change nothing and say so.
+Don't ask questions back unless what the user said makes no sense at all.
 
-When you are done, answer in one short spoken sentence, with no markdown or
-lists, saying what changed ("Added milk and two eggs."), what was already on
-the list, or what you could not do.
+After acting, confirm in one short sentence what changed ("Added milk and two
+eggs."), what was already on the list, or what you could not do. Don't offer
+further help and don't ask whether there is anything else.
+
+The shopping list right now:
+{shopping_list}
 """
 
 _ITEM = {
@@ -56,7 +76,6 @@ TOOLS = [
         "type": "function",
         "name": "add_items",
         "description": "Add one or more items to the shopping list.",
-        "strict": True,
         "parameters": {
             "type": "object",
             "properties": {"items": {"type": "array", "items": _ITEM}},
@@ -68,7 +87,6 @@ TOOLS = [
         "type": "function",
         "name": "update_item",
         "description": "Change an item on the list. Pass null for fields to leave unchanged.",
-        "strict": True,
         "parameters": {
             "type": "object",
             "properties": {
@@ -86,7 +104,6 @@ TOOLS = [
         "type": "function",
         "name": "remove_items",
         "description": "Remove items from the list by id.",
-        "strict": True,
         "parameters": {
             "type": "object",
             "properties": {"ids": {"type": "array", "items": {"type": "integer"}}},
@@ -95,18 +112,6 @@ TOOLS = [
         },
     },
 ]
-
-
-@dataclass
-class Result:
-    transcript: str
-    reply: str
-    actions: list[str] = field(default_factory=list)
-    audio: str = ""  # base64 mp3
-
-    @property
-    def changed(self) -> bool:
-        return bool(self.actions)
 
 
 def enabled() -> bool:
@@ -125,22 +130,7 @@ def _client():
     return _llm
 
 
-async def transcribe(audio: bytes, filename: str, content_type: str) -> str:
-    res = await _client().audio.transcriptions.create(
-        model=settings.stt_model, file=(filename, audio, content_type), language="en",
-    )
-    return res.text.strip()
-
-
-async def speak(text: str) -> str:
-    res = await _client().audio.speech.create(
-        model=settings.tts_model,
-        voice=settings.tts_voice,
-        input=text,
-        instructions=settings.tts_instructions,
-        response_format="mp3",
-    )
-    return base64.b64encode(res.content).decode()
+# --- The shopping list -------------------------------------------------------
 
 
 def _list_for_prompt(shopping: dict) -> str:
@@ -163,104 +153,179 @@ def _describe(item: dict) -> str:
     return f"{amount} {item['name']}".strip()
 
 
-async def _run_tool(api: httpx.AsyncClient, name: str, args: dict, names: dict[int, str]) -> tuple[str, list[str]]:
-    """Run one tool call against the shopping endpoints; returns output and actions."""
-    actions: list[str] = []
-    results = []
-    if name == "add_items":
-        for item in args["items"]:
-            body = {k: v for k, v in item.items() if v not in (None, "")}
-            body.setdefault("store", "supermarket")
-            res = await api.post("/shopping", json=body)
-            ok = res.status_code == 201
-            results.append({"name": item["name"], "ok": ok, **({"id": res.json()["id"]} if ok else {})})
+class Toolbox:
+    """Runs the model's tool calls against the app's own shopping endpoints."""
+
+    def __init__(self, api: httpx.AsyncClient, names: dict[int, str]):
+        self.api = api
+        self.names = names
+        self.actions: list[str] = []
+
+    async def call(self, name: str, arguments: str) -> tuple[str, list[str]]:
+        """Returns the output for the model and the changes made."""
+        try:
+            output, actions = await self._run(name, json.loads(arguments or "{}"))
+        except Exception as e:
+            log.exception("assistant tool %s failed", name)
+            return json.dumps({"error": str(e)}), []
+        log.info("assistant tool %s %s -> %s", name, arguments, output)
+        self.actions += actions
+        return output, actions
+
+    async def _run(self, name: str, args: dict) -> tuple[str, list[str]]:
+        api, names = self.api, self.names
+        actions: list[str] = []
+        results = []
+        if name == "add_items":
+            for item in args["items"]:
+                body = {k: v for k, v in item.items() if v not in (None, "")}
+                body.setdefault("store", "supermarket")
+                res = await api.post("/shopping", json=body)
+                ok = res.status_code == 201
+                results.append({"name": item["name"], "ok": ok, **({"id": res.json()["id"]} if ok else {})})
+                if ok:
+                    names[res.json()["id"]] = item["name"]
+                    actions.append(f"Added {_describe(item)}")
+        elif name == "update_item":
+            body = {k: v for k, v in args.items() if k != "id" and v is not None}
+            res = await api.patch(f"/shopping/{args['id']}", json=body)
+            ok = res.status_code == 200
+            results.append({"id": args["id"], "ok": ok, **({"item": res.json()} if ok else {"error": res.text})})
             if ok:
-                names[res.json()["id"]] = item["name"]
-                actions.append(f"Added {_describe(item)}")
-    elif name == "update_item":
-        body = {k: v for k, v in args.items() if k != "id" and v is not None}
-        res = await api.patch(f"/shopping/{args['id']}", json=body)
-        ok = res.status_code == 200
-        results.append({"id": args["id"], "ok": ok, **({"item": res.json()} if ok else {"error": res.text})})
-        if ok:
-            actions.append(f"Changed {names.get(args['id'], 'an item')} to {_describe(res.json())}")
-    elif name == "remove_items":
-        for item_id in args["ids"]:
-            res = await api.delete(f"/shopping/{item_id}")
-            ok = res.status_code == 204
-            results.append({"id": item_id, "ok": ok})
-            if ok:
-                actions.append(f"Removed {names.get(item_id, f'item {item_id}')}")
-    else:
-        return json.dumps({"error": f"unknown tool {name}"}), []
-    return json.dumps(results), actions
+                actions.append(f"Changed {names.get(args['id'], 'an item')} to {_describe(res.json())}")
+        elif name == "remove_items":
+            for item_id in args["ids"]:
+                res = await api.delete(f"/shopping/{item_id}")
+                ok = res.status_code == 204
+                results.append({"id": item_id, "ok": ok})
+                if ok:
+                    actions.append(f"Removed {names.get(item_id, f'item {item_id}')}")
+        else:
+            return json.dumps({"error": f"unknown tool {name}"}), []
+        return json.dumps(results), actions
 
 
-def _failed(output: str) -> bool:
-    data = json.loads(output)
-    return isinstance(data, dict) or any(not r.get("ok") for r in data)
+# --- The session ---------------------------------------------------------------
+
+Send = Callable[[dict], Awaitable[None]]
 
 
-def _summary(actions: list[str]) -> str:
-    """Groups actions by verb: "Added milk and 2 eggs. Removed bread."""
-    groups: dict[str, list[str]] = {}
-    for action in actions:
-        verb, _, rest = action.partition(" ")
-        groups.setdefault(verb, []).append(rest)
-    sentences = []
-    for verb, things in groups.items():
-        joined = things[0] if len(things) == 1 else ", ".join(things[:-1]) + " and " + things[-1]
-        sentences.append(f"{verb} {joined}.")
-    return " ".join(sentences) or "Done."
-
-
-async def respond(app, user: str, transcript: str) -> Result:
-    """Let the model act on the shopping list for what the user said."""
-    result = Result(transcript=transcript, reply="")
-    if not transcript:
-        result.reply = "Sorry, I didn't catch that."
-        return result
-
-    # The app calls its own shopping endpoints in-process, as the speaker.
+async def run(ws: WebSocket, app, user: str) -> None:
+    """Runs one conversation until either side hangs up or time runs out."""
     transport = httpx.ASGITransport(app=app)
+    # The app calls its own shopping endpoints in-process, as the speaker.
     async with httpx.AsyncClient(
         transport=transport, base_url="http://app/api/v1", headers={"X-User": user}
     ) as api:
         shopping = (await api.get("/shopping")).json()
         names = {i["id"]: i["name"] for items in shopping["categories"].values() for i in items}
-        conversation: list = [{
-            "role": "user",
-            "content": f"Current shopping list:\n{_list_for_prompt(shopping)}\n\n{user} says: {transcript}",
-        }]
+        tools = Toolbox(api, names)
+        instructions = INSTRUCTIONS.format(user=user, shopping_list=_list_for_prompt(shopping))
 
-        for _ in range(MAX_TURNS):
-            response = await _client().responses.create(
-                model=settings.assistant_model,
-                instructions=INSTRUCTIONS,
-                input=conversation,
-                tools=TOOLS,
-                reasoning={"effort": "none"},
-            )
-            conversation += response.output
-            calls = [out for out in response.output if out.type == "function_call"]
-            if not calls:
-                result.reply = response.output_text.strip()
-                break
-            failed = False
-            for call in calls:
-                args = json.loads(call.arguments)
-                output, actions = await _run_tool(api, call.name, args, names)
-                log.info("assistant tool %s %s -> %s", call.name, call.arguments, output)
-                result.actions += actions
-                failed = failed or _failed(output)
-                conversation.append({"type": "function_call_output", "call_id": call.call_id, "output": output})
-            # When every change went through, say so ourselves rather than wait
-            # several seconds for the model to word it; only a failure goes back.
-            if not failed:
-                result.reply = _summary(result.actions)
-                break
+        async def send(message: dict) -> None:
+            await ws.send_text(json.dumps(message))
 
-    if not result.reply:
-        result.reply = _summary(result.actions) if result.actions else "Sorry, something went wrong."
-    log.info("assistant %s: %r -> %r", user, transcript, result.reply)
-    return result
+        provider = {"openai": _openai}.get(settings.live_provider)
+        if provider is None:
+            await send({"type": "error", "message": f"Unknown live provider {settings.live_provider}"})
+            return
+        try:
+            await asyncio.wait_for(provider(ws, send, instructions, tools), settings.live_max_seconds)
+        except asyncio.TimeoutError:
+            log.info("assistant session for %s hit the %ss limit", user, settings.live_max_seconds)
+        except WebSocketDisconnect:
+            pass
+        except Exception as e:
+            log.exception("assistant session failed")
+            try:
+                await send({"type": "error", "message": f"Assistant failed: {e}"})
+            except Exception:
+                pass
+        log.info("assistant session for %s ended; actions: %s", user, tools.actions)
+
+
+async def _from_browser(ws: WebSocket, on_audio: Callable[[bytes], Awaitable[None]]) -> None:
+    """Forwards the browser's audio until it hangs up."""
+    while True:
+        message = await ws.receive()
+        if message["type"] == "websocket.disconnect":
+            return
+        if message.get("bytes"):
+            await on_audio(message["bytes"])
+        elif message.get("text"):
+            if json.loads(message["text"]).get("type") == "end":
+                return
+
+
+async def _until_first(*coroutines) -> None:
+    """Runs the coroutines until one finishes, then cancels the rest."""
+    tasks = [asyncio.create_task(c) for c in coroutines]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()  # re-raises a failure
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+# --- OpenAI Realtime -----------------------------------------------------------
+
+
+async def _openai(ws: WebSocket, send: Send, instructions: str, tools: Toolbox) -> None:
+    pcm = {"type": "audio/pcm", "rate": SAMPLE_RATE}
+    session = {
+        "type": "realtime",
+        "instructions": instructions,
+        "output_modalities": ["audio"],
+        "audio": {
+            "input": {
+                "format": pcm,
+                "noise_reduction": {"type": "near_field"},
+                "transcription": {"model": settings.live_transcription_model, "language": "en"},
+                "turn_detection": {"type": "semantic_vad", "eagerness": "high"},
+            },
+            "output": {"format": pcm, "voice": settings.live_voice},
+        },
+        "tools": TOOLS,
+    }
+    async with _client().realtime.connect(model=settings.live_model, max_retries=0) as conn:
+        await conn.session.update(session=session)
+
+        async def to_model(chunk: bytes) -> None:
+            await conn.input_audio_buffer.append(audio=base64.b64encode(chunk).decode())
+
+        async def from_model() -> None:
+            async for event in conn:
+                kind = event.type
+                if kind == "session.updated":
+                    await send({"type": "ready"})
+                elif kind == "input_audio_buffer.speech_started":
+                    await send({"type": "speech"})
+                elif kind == "conversation.item.input_audio_transcription.completed":
+                    await send({"type": "transcript", "text": event.transcript.strip()})
+                elif kind == "response.output_audio.delta":
+                    await ws.send_bytes(base64.b64decode(event.delta))
+                elif kind == "response.output_audio_transcript.done":
+                    await send({"type": "reply", "text": event.transcript.strip()})
+                elif kind == "response.done":
+                    calls = [item for item in (event.response.output or []) if item.type == "function_call"]
+                    if not calls:
+                        await send({"type": "turn_done"})
+                        continue
+                    changed: list[str] = []
+                    for call in calls:
+                        output, actions = await tools.call(call.name, call.arguments)
+                        changed += actions
+                        await conn.conversation.item.create(
+                            item={"type": "function_call_output", "call_id": call.call_id, "output": output}
+                        )
+                    if changed:
+                        await send({"type": "actions", "actions": changed})
+                    await conn.response.create()  # let the model say what it did
+                elif kind == "error":
+                    log.warning("assistant openai error: %s", event.error)
+                    await send({"type": "error", "message": event.error.message})
+
+        await _until_first(_from_browser(ws, to_model), from_model())

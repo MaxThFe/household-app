@@ -1,202 +1,294 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, AssistantReply } from '../api/client'
+import { getUser } from '../api/client'
 import { Modal } from './Modal'
 
-// Experimental: say what to change on the shopping list.
-type Step = 'starting' | 'recording' | 'thinking' | 'done' | 'error'
+// Experimental: say what to change on the shopping list, to a live
+// speech-to-speech model. Audio goes both ways over a WebSocket as 16-bit mono
+// PCM at 24 kHz; see backend/app/services/assistant.py for the protocol.
+type Step = 'connecting' | 'listening' | 'hearing' | 'replying' | 'error'
+type Line = { who: 'you' | 'assistant'; text: string }
 
-const MAX_RECORDING_MS = 15000
-// Recording stops once the speaker has been quiet this long.
-const SILENCE_MS = 1200
-const MIN_SPEECH_MS = 300
-const NO_SPEECH_MS = 8000
-// How long the reply stays up if it can't be played, before the sheet closes.
-const READ_MS = 2500
+const RATE = 24000
+// The sheet closes this long after the reply has played, or when nothing
+// has been said for NO_SPEECH_MS.
+const DONE_MS = 1500
+const NO_SPEECH_MS = 10000
+// Up to ~15 s of speech is held while the connection opens.
+const MAX_PENDING = 375
+// The microphone stays muted while the reply plays, and a little after, so
+// the model doesn't hear itself on phones without good echo cancellation.
+const ECHO_TAIL_S = 0.3
 
-// iOS only plays audio and analyses the microphone for pages that started
-// doing so from a tap, so both are set up from the tap that opens the sheet.
-let player: HTMLAudioElement | null = null
-let meter: AudioContext | null = null
+// iOS only runs audio for pages that started it from a tap, so the context is
+// created by the tap that opens the sheet.
+let ctx: AudioContext | null = null
 
 export function primeAssistantAudio() {
-  if (!player) player = new Audio()
-  player.src = silentWav()
-  player.play().catch(() => {})
   try {
-    if (!meter || meter.state === 'closed') meter = new AudioContext()
-    meter.resume().catch(() => {})
+    if (!ctx || ctx.state === 'closed') ctx = new AudioContext()
+    ctx.resume().catch(() => {})
   } catch {
-    meter = null
+    ctx = null
   }
 }
 
-// A few silent samples, to unlock the audio element.
-function silentWav(): string {
-  const samples = 8
-  const buffer = new ArrayBuffer(44 + samples * 2)
-  const v = new DataView(buffer)
-  const text = (at: number, s: string) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)))
-  text(0, 'RIFF'); v.setUint32(4, 36 + samples * 2, true); text(8, 'WAVE')
-  text(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true)
-  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true)
-  text(36, 'data'); v.setUint32(40, samples * 2, true)
-  return 'data:audio/wav;base64,' + btoa(String.fromCharCode(...new Uint8Array(buffer)))
+// Downsamples the microphone to 24 kHz 16-bit PCM in ~40 ms chunks.
+const CAPTURE_WORKLET = `
+class Capture extends AudioWorkletProcessor {
+  constructor() {
+    super()
+    this.step = sampleRate / ${RATE}
+    this.pos = 0
+    this.out = new Int16Array(960)
+    this.n = 0
+  }
+  process(inputs) {
+    const input = inputs[0][0]
+    if (!input) return true
+    while (this.pos < input.length) {
+      const i = Math.floor(this.pos)
+      const f = this.pos - i
+      const a = input[i], b = i + 1 < input.length ? input[i + 1] : a
+      const x = Math.max(-1, Math.min(1, a + (b - a) * f))
+      this.out[this.n++] = x < 0 ? x * 0x8000 : x * 0x7fff
+      if (this.n === this.out.length) {
+        this.port.postMessage(this.out.buffer, [this.out.buffer])
+        this.out = new Int16Array(960)
+        this.n = 0
+      }
+      this.pos += this.step
+    }
+    this.pos -= input.length
+    return true
+  }
 }
+registerProcessor('capture', Capture)
+`
 
 export function AssistantSheet({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
-  const [step, setStep] = useState<Step>('starting')
-  const [reply, setReply] = useState<AssistantReply | null>(null)
+  const [step, setStep] = useState<Step>('connecting')
+  const [lines, setLines] = useState<Line[]>([])
+  const [actions, setActions] = useState<string[]>([])
   const [error, setError] = useState('')
-  const recorder = useRef<MediaRecorder | null>(null)
-  const stream = useRef<MediaStream | null>(null)
-  const chunks = useRef<Blob[]>([])
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const listening = useRef<ReturnType<typeof setInterval> | null>(null)
-  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const socket = useRef<WebSocket | null>(null)
+  const mic = useRef<MediaStream | null>(null)
+  const nodes = useRef<AudioNode[]>([])
+  const playEnd = useRef(0)
+  const playing = useRef<AudioBufferSourceNode[]>([])
+  const idle = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const turnDone = useRef(false)
+  // Kept in refs so a re-render of the page doesn't reconnect.
+  const handlers = useRef({ onClose, onChanged })
+  handlers.current = { onClose, onChanged }
 
-  const releaseMic = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current)
-    if (listening.current) clearInterval(listening.current)
-    listening.current = null
-    stream.current?.getTracks().forEach(t => t.stop())
-    stream.current = null
-    // Closed before the reply plays, so iOS doesn't send it to the earpiece.
-    meter?.close().catch(() => {})
-    meter = null
+  const closeAfter = useCallback((ms: number) => {
+    if (idle.current) clearTimeout(idle.current)
+    idle.current = setTimeout(() => handlers.current.onClose(), ms)
   }, [])
 
-  // Watches the microphone level and stops once speech is followed by quiet.
-  function listenForSilence(mic: MediaStream) {
-    if (!meter || meter.state !== 'running') return // then only the time limit stops it
-    const analyser = meter.createAnalyser()
-    analyser.fftSize = 2048
-    meter.createMediaStreamSource(mic).connect(analyser)
-    const samples = new Float32Array(analyser.fftSize)
-    const started = Date.now()
-    let floor = 0.01
-    let spoken = 0
-    let quietSince = 0
-    listening.current = setInterval(() => {
-      analyser.getFloatTimeDomainData(samples)
-      let sum = 0
-      for (const x of samples) sum += x * x
-      const level = Math.sqrt(sum / samples.length)
-      const now = Date.now()
-      if (level > Math.max(0.02, floor * 3)) {
-        spoken += 100
-        quietSince = 0
-      } else {
-        floor = floor * 0.95 + level * 0.05 // follows the room's background noise
-        if (!quietSince) quietSince = now
-      }
-      if (spoken >= MIN_SPEECH_MS ? quietSince && now - quietSince >= SILENCE_MS : now - started >= NO_SPEECH_MS) {
-        stop()
-      }
-    }, 100)
+  const stopIdle = () => {
+    if (idle.current) clearTimeout(idle.current)
+    idle.current = null
   }
 
-  async function send(blob: Blob) {
-    setStep('thinking')
-    try {
-      const res = await api.assistant.send(blob)
-      setReply(res)
-      setStep('done')
-      if (res.changed) onChanged()
-      // The sheet closes once the reply has been spoken.
-      const closeLater = () => { closeTimer.current = setTimeout(onClose, READ_MS) }
-      if (res.audio && player) {
-        player.onended = () => onClose()
-        player.src = `data:audio/mp3;base64,${res.audio}`
-        player.play().catch(closeLater)
-      } else {
-        closeLater()
-      }
-    } catch (e) {
-      setError(String(e))
-      setStep('error')
+  const hangUp = useCallback(() => {
+    stopIdle()
+    const ws = socket.current
+    socket.current = null
+    if (ws) {
+      ws.onmessage = ws.onclose = ws.onerror = null
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'end' }))
+      ws.close()
+    }
+    mic.current?.getTracks().forEach(t => t.stop())
+    mic.current = null
+    nodes.current.forEach(n => n.disconnect())
+    nodes.current = []
+    playing.current.forEach(s => { try { s.stop() } catch { /* already ended */ } })
+    playing.current = []
+  }, [])
+
+  // Queues a chunk of the reply right after the previous one.
+  function play(data: ArrayBuffer) {
+    if (!ctx) return
+    const pcm = new Int16Array(data)
+    const buffer = ctx.createBuffer(1, pcm.length, RATE)
+    const channel = buffer.getChannelData(0)
+    for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 0x8000
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.connect(ctx.destination)
+    const at = Math.max(ctx.currentTime + 0.05, playEnd.current)
+    source.start(at)
+    playEnd.current = at + buffer.duration
+    playing.current.push(source)
+    source.onended = () => {
+      playing.current = playing.current.filter(s => s !== source)
+      afterReply()
     }
   }
 
+  // One question, one answer: once the reply has played, the sheet closes.
+  function afterReply() {
+    if (!turnDone.current || playing.current.length) return
+    hangUp()
+    closeAfter(DONE_MS)
+  }
+
   const start = useCallback(async () => {
-    setStep('starting')
-    setReply(null)
+    hangUp()
+    setStep('connecting')
+    setLines([])
+    setActions([])
     setError('')
-    try {
-      const mic = await navigator.mediaDevices.getUserMedia({ audio: true })
-      stream.current = mic
-      const rec = new MediaRecorder(mic)
-      chunks.current = []
-      rec.ondataavailable = e => { if (e.data.size) chunks.current.push(e.data) }
-      rec.onstop = () => {
-        releaseMic()
-        send(new Blob(chunks.current, { type: rec.mimeType }))
+    turnDone.current = false
+
+    // The connection to the model takes a moment, so it opens alongside the
+    // microphone; anything said before it is ready waits here and goes after.
+    const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
+    const ws = new WebSocket(`${scheme}://${location.host}/api/v1/assistant/live?user=${encodeURIComponent(getUser())}`)
+    ws.binaryType = 'arraybuffer'
+    socket.current = ws
+    let ready = false
+    const pending: ArrayBuffer[] = []
+
+    ws.onmessage = e => {
+      if (typeof e.data !== 'string') {
+        play(e.data)
+        setStep('replying')
+        return
       }
-      recorder.current = rec
-      rec.start()
-      setStep('recording')
-      timer.current = setTimeout(() => stop(), MAX_RECORDING_MS)
-      listenForSilence(mic)
+      const msg = JSON.parse(e.data)
+      switch (msg.type) {
+        case 'ready':
+          ready = true
+          pending.splice(0).forEach(chunk => ws.send(chunk))
+          break
+        case 'speech':
+          stopIdle()
+          setStep('hearing')
+          break
+        case 'transcript':
+          if (msg.text) setLines(l => [...l, { who: 'you', text: msg.text }])
+          break
+        case 'reply':
+          if (msg.text) setLines(l => [...l, { who: 'assistant', text: msg.text }])
+          break
+        case 'actions':
+          setActions(a => [...a, ...msg.actions])
+          handlers.current.onChanged()
+          break
+        case 'turn_done':
+          turnDone.current = true
+          afterReply()
+          break
+        case 'error':
+          setError(msg.message)
+          break
+      }
+    }
+    ws.onclose = e => {
+      if (socket.current !== ws) return
+      socket.current = null
+      if (e.code === 4401) { setError('Unknown user.'); setStep('error'); return }
+      if (e.code === 4503) { setError('The live assistant is not configured.'); setStep('error'); return }
+      // The session ended on the server (time limit or failure); finish the reply first.
+      const left = ctx ? Math.max(0, playEnd.current - ctx.currentTime) * 1000 : 0
+      closeAfter(left + 1500)
+    }
+    ws.onerror = () => {
+      setError('Could not reach the assistant.')
+      setStep('error')
+    }
+
+    try {
+      if (!ctx || ctx.state === 'closed') ctx = new AudioContext()
+      const url = URL.createObjectURL(new Blob([CAPTURE_WORKLET], { type: 'application/javascript' }))
+      const [stream] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        }),
+        ctx.resume(),
+        ctx.audioWorklet.addModule(url).catch(() => {}), // already added on an earlier open
+      ])
+      URL.revokeObjectURL(url)
+      if (socket.current !== ws) { // closed meanwhile
+        stream.getTracks().forEach(t => t.stop())
+        return
+      }
+      mic.current = stream
+
+      const source = ctx.createMediaStreamSource(stream)
+      const capture = new AudioWorkletNode(ctx, 'capture')
+      // A worklet only runs while connected to the output; this one is silent.
+      const sink = ctx.createGain()
+      sink.gain.value = 0
+      source.connect(capture).connect(sink).connect(ctx.destination)
+      nodes.current = [source, capture, sink]
+      capture.port.onmessage = e => {
+        if (!ctx || ctx.currentTime < playEnd.current + ECHO_TAIL_S) return // muted while replying
+        if (ready && ws.readyState === WebSocket.OPEN) ws.send(e.data)
+        else if (pending.length < MAX_PENDING) pending.push(e.data)
+      }
+      setStep(s => (s === 'connecting' ? 'listening' : s))
+      closeAfter(NO_SPEECH_MS)
     } catch (e) {
-      releaseMic()
+      hangUp()
       setError(window.isSecureContext ? `Microphone unavailable: ${e}` : 'The microphone needs HTTPS.')
       setStep('error')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [releaseMic])
+  }, [hangUp, closeAfter])
 
-  function stop() {
-    if (recorder.current?.state === 'recording') recorder.current.stop()
-  }
+  useEffect(() => {
+    start()
+    return () => {
+      hangUp()
+      ctx?.close().catch(() => {})
+      ctx = null
+    }
+  }, [start, hangUp])
 
   function retry() {
     primeAssistantAudio()
     start()
   }
 
-  useEffect(() => {
-    start()
-    return () => {
-      if (recorder.current?.state === 'recording') {
-        recorder.current.onstop = null
-        recorder.current.stop()
-      }
-      releaseMic()
-      if (closeTimer.current) clearTimeout(closeTimer.current)
-      if (player) {
-        player.onended = null
-        player.pause()
-      }
-    }
-  }, [start, releaseMic])
-
-  const footer =
-    step === 'error' ? (
-      <button className="btn-primary" onClick={retry}>Try again</button>
-    ) : undefined
+  const status = {
+    connecting: 'Connecting…',
+    listening: 'Listening… say what to add, change or remove.',
+    hearing: 'Listening…',
+    replying: '',
+    error: '',
+  }[step]
 
   return (
-    <Modal title="Assistant" onClose={onClose} footer={footer}>
-      <div style={{ minHeight: 120, display: 'flex', flexDirection: 'column', gap: 12, justifyContent: 'center' }}>
-        {step === 'starting' && <p style={{ color: 'var(--text-secondary)' }}>Opening the microphone…</p>}
-        {step === 'recording' && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span className="assistant-rec-dot" />
-            <span>Listening… say what to add, change or remove.</span>
+    <Modal
+      title="Assistant"
+      onClose={onClose}
+      footer={step === 'error' ? <button className="btn-primary" onClick={retry}>Try again</button> : undefined}
+    >
+      <div style={{ minHeight: 120, display: 'flex', flexDirection: 'column', gap: 10, justifyContent: 'center' }}>
+        {lines.map((line, i) => (
+          <p
+            key={i}
+            style={line.who === 'you' ? { fontSize: 13, color: 'var(--text-secondary)' } : { fontSize: 16 }}
+          >
+            {line.who === 'you' ? `“${line.text}”` : line.text}
+          </p>
+        ))}
+        {actions.length > 0 && (
+          <ul style={{ fontSize: 13, color: 'var(--text-secondary)', paddingLeft: 18 }}>
+            {actions.map((a, i) => <li key={i}>{a}</li>)}
+          </ul>
+        )}
+        {status && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-secondary)' }}>
+            {(step === 'listening' || step === 'hearing') && <span className="assistant-rec-dot" />}
+            <span>{status}</span>
           </div>
         )}
-        {step === 'thinking' && <p style={{ color: 'var(--text-secondary)' }}>Thinking…</p>}
-        {step === 'done' && reply && (
-          <>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>“{reply.transcript || '…'}”</p>
-            <p style={{ fontSize: 16 }}>{reply.reply}</p>
-            {reply.actions.length > 0 && (
-              <ul style={{ fontSize: 13, color: 'var(--text-secondary)', paddingLeft: 18 }}>
-                {reply.actions.map((a, i) => <li key={i}>{a}</li>)}
-              </ul>
-            )}
-          </>
-        )}
-        {step === 'error' && <p style={{ color: 'var(--accent-red)', fontSize: 14 }}>{error}</p>}
+        {error && <p style={{ color: 'var(--accent-red)', fontSize: 14 }}>{error}</p>}
       </div>
     </Modal>
   )

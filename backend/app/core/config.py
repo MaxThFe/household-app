@@ -60,19 +60,12 @@ class Settings(BaseSettings):
     # OpenAI maps shopping items to Picnic products; each mapping is cached.
     openai_api_key: str = ""
     openai_model: str = "gpt-6-luna"
-    # Experimental voice assistant on the shopping list, all on OpenAI with the
-    # key above: speech in, a cheap model to make the changes, speech out.
-    assistant_model: str = "gpt-5.4-mini"
-    stt_model: str = "gpt-4o-mini-transcribe"
-    tts_model: str = "gpt-4o-mini-tts"
-    tts_voice: str = "marin"
-    tts_instructions: str = "Friendly and brief, like a helpful housemate."
-    # "live" talks to a speech-to-speech model over a WebSocket; "pipeline" is
-    # the record, transcribe, act and speak flow above.
-    assistant_mode: str = "live"
+    # Experimental voice assistant on the shopping list: a live speech-to-speech
+    # model, with the key above.
     live_provider: str = "openai"  # later also "gemini"
     live_model: str = "gpt-realtime-2.1-mini"
     live_voice: str = "marin"
+    live_transcription_model: str = "gpt-4o-mini-transcribe"  # shows what was heard
     live_max_seconds: int = 120
 
 
