@@ -451,7 +451,7 @@ export const api = {
   },
 
   assistant: {
-    status: () => request<{ enabled: boolean }>(`${BASE}/assistant/status`),
+    status: () => request<{ enabled: boolean; live: boolean }>(`${BASE}/assistant/status`),
     send: (audio: Blob) =>
       request<AssistantReply>(`${BASE}/assistant`, {
         method: 'POST',

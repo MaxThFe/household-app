@@ -173,8 +173,9 @@ async def _run_tool(api: httpx.AsyncClient, name: str, args: dict, names: dict[i
             body.setdefault("store", "supermarket")
             res = await api.post("/shopping", json=body)
             ok = res.status_code == 201
-            results.append({"name": item["name"], "ok": ok})
+            results.append({"name": item["name"], "ok": ok, **({"id": res.json()["id"]} if ok else {})})
             if ok:
+                names[res.json()["id"]] = item["name"]
                 actions.append(f"Added {_describe(item)}")
     elif name == "update_item":
         body = {k: v for k, v in args.items() if k != "id" and v is not None}

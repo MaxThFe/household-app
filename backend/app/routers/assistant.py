@@ -1,10 +1,11 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket
 from pydantic import BaseModel
 
 from app.core.auth import require_auth
-from app.services import assistant
+from app.core.config import settings
+from app.services import assistant, live
 
 log = logging.getLogger(__name__)
 
@@ -15,6 +16,7 @@ MAX_AUDIO_BYTES = 10 * 1024 * 1024
 
 class AssistantStatus(BaseModel):
     enabled: bool
+    live: bool
 
 
 class AssistantResponse(BaseModel):
@@ -31,7 +33,28 @@ class TextCommand(BaseModel):
 
 @router.get("/status", response_model=AssistantStatus)
 async def status():
-    return AssistantStatus(enabled=assistant.enabled())
+    return AssistantStatus(enabled=assistant.enabled(), live=live.enabled())
+
+
+@router.websocket("/live")
+async def live_session(ws: WebSocket, user: str = ""):
+    """Live voice conversation; see app.services.live for the protocol.
+
+    Browsers can't set headers on a WebSocket, so the user comes as ?user=.
+    """
+    # Accepted first, so the browser sees why it is turned away.
+    await ws.accept()
+    if user not in (settings.user1_name, settings.user2_name):
+        await ws.close(code=4401, reason="Unknown user")
+        return
+    if not live.enabled():
+        await ws.close(code=4503, reason="Live assistant is not configured")
+        return
+    await live.run(ws, ws.app, user)
+    try:
+        await ws.close()
+    except RuntimeError:
+        pass  # already closed by the browser
 
 
 async def _answer(request: Request, user: str, transcript: str) -> AssistantResponse:
