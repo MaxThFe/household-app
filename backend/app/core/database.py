@@ -33,8 +33,7 @@ CREATE TABLE IF NOT EXISTS meals (
     date TEXT NOT NULL UNIQUE,
     recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
     custom_name TEXT,
-    notes TEXT DEFAULT '',
-    attendants INTEGER DEFAULT 2
+    notes TEXT DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS shopping_items (
@@ -176,6 +175,11 @@ async def init_db() -> None:
     os.makedirs(os.path.dirname(settings.database_path), exist_ok=True)
     async with aiosqlite.connect(settings.database_path) as db:
         await db.executescript(SCHEMA_SQL)
+        # Meal attendance tracking was removed; drop the leftover column.
+        # Safe to delete once it has run in production.
+        async with db.execute("PRAGMA table_info(meals)") as cur:
+            if any(row[1] == "attendants" for row in await cur.fetchall()):
+                await db.execute("ALTER TABLE meals DROP COLUMN attendants")
         await db.execute("PRAGMA journal_mode=WAL")
         await db.commit()
 

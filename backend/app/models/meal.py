@@ -17,7 +17,6 @@ class MealCreate(BaseModel):
 
 class MealUpdate(BaseModel):
     notes: str | None = None
-    attendants: int | None = None
 
 
 class MealResponse(BaseModel):
@@ -29,4 +28,3 @@ class MealResponse(BaseModel):
     recipe_name: str | None = None
     custom_name: str | None = None
     notes: str
-    attendants: int

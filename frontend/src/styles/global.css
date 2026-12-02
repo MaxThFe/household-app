@@ -228,29 +228,6 @@ input, textarea {
   flex-shrink: 0;
 }
 
-/* Attendant badge */
-.attendant-badge {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 8px;
-  border-radius: 10px;
-  background: #F5EDE4;
-}
-
-.attendant-badge.solo {
-  background: #FFF0E6;
-}
-
-.attendant-badge span {
-  font-size: 11px;
-  color: #6B5D4D;
-}
-
-.attendant-badge.solo span {
-  color: #993C1D;
-}
-
 /* Search input */
 .search-input {
   background: var(--bg-inactive);

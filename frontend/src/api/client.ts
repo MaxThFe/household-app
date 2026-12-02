@@ -72,7 +72,6 @@ export interface Meal {
   recipe_name: string | null
   custom_name: string | null
   notes: string
-  attendants: number
 }
 
 export interface ShoppingItem {
@@ -401,7 +400,7 @@ export const api = {
         headers: authHeaders(),
         body: JSON.stringify(data),
       }),
-    update: (id: number, data: { notes?: string; attendants?: number }) =>
+    update: (id: number, data: { notes?: string }) =>
       request<Meal>(`${BASE}/meals/${id}`, {
         method: 'PATCH',
         headers: authHeaders(),

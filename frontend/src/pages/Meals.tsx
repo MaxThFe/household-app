@@ -4,19 +4,6 @@ import { Modal } from '../components/Modal'
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
-function AttendantBadge({ count }: { count: number }) {
-  const solo = count === 1
-  return (
-    <div className={`attendant-badge${solo ? ' solo' : ''}`}>
-      <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-        <circle cx="6" cy="4" r="2" stroke={solo ? '#993C1D' : '#8B7D6B'} strokeWidth="1" />
-        <path d="M2.5 10.5a3.5 3.5 0 017 0" stroke={solo ? '#993C1D' : '#8B7D6B'} strokeWidth="1" />
-      </svg>
-      <span>{count}</span>
-    </div>
-  )
-}
-
 interface DayEntry {
   date: string
   day: string
@@ -117,9 +104,6 @@ function MealModal({ entry, onClose, onSaved }: MealModalProps) {
         <p style={{ fontSize: 18, fontWeight: 500, marginBottom: 4 }}>
           {meal.recipe_name ?? meal.custom_name}
         </p>
-        {meal.attendants === 1 && (
-          <p style={{ fontSize: 13, color: 'var(--accent-orange)' }}>Solo dinner (late shift)</p>
-        )}
       </Modal>
     )
   }
@@ -331,7 +315,6 @@ export default function Meals() {
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <AttendantBadge count={meal?.attendants ?? 2} />
                       <ChevronRight light />
                     </div>
                   </div>
@@ -368,7 +351,6 @@ export default function Meals() {
                     </p>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <AttendantBadge count={meal.attendants} />
                     <ChevronRight />
                   </div>
                 </div>

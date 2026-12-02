@@ -51,15 +51,6 @@ function UserSelect({ onSelect }: { onSelect: (name: string) => void }) {
 
 const tabs = [
   {
-    path: '/',
-    label: 'Home',
-    icon: (active: boolean) => (
-      <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-        <path d="M3 10l7-7 7 7M5 8.5V16a1 1 0 001 1h8a1 1 0 001-1V8.5" stroke={active ? '#4A3F35' : '#A89880'} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    ),
-  },
-  {
     path: '/calendar',
     label: 'Calendar',
     icon: (active: boolean) => (
@@ -78,6 +69,15 @@ const tabs = [
         <path d="M7 2v3M9 2v3M7 5a1 1 0 002 0M8 6v9" stroke={active ? '#4A3F35' : '#A89880'} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         {/* Knife */}
         <path d="M13 2c0 0 2 1.5 2 4h-2v9" stroke={active ? '#4A3F35' : '#A89880'} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
+    path: '/',
+    label: 'Home',
+    icon: (active: boolean) => (
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+        <path d="M3 10l7-7 7 7M5 8.5V16a1 1 0 001 1h8a1 1 0 001-1V8.5" stroke={active ? '#4A3F35' : '#A89880'} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     ),
   },
