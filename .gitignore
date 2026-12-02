@@ -1,4 +1,5 @@
 backend/.env
+backend/.env.test
 .claude/
 backend/data/*.db*
 backend/data/roborock_token.json

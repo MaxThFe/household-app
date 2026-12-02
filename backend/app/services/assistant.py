@@ -15,8 +15,9 @@ the same way. Everything else goes as JSON text frames:
                     {"type": "error", "message": ...}
   from the browser  {"type": "end"}                        hang up
 
-The provider sits behind run(), so another live API (Gemini Live) only needs a
-function of its own; the browser and the tools stay the same.
+Two providers speak this to the browser: Gemini Live and OpenAI Realtime
+(HT_LIVE_PROVIDER). Each is one function below; the browser and the tools
+stay the same.
 """
 
 import asyncio
@@ -26,6 +27,7 @@ import logging
 from typing import Awaitable, Callable
 
 import httpx
+import websockets
 from fastapi import WebSocket, WebSocketDisconnect
 
 from app.core.config import settings
@@ -115,7 +117,8 @@ TOOLS = [
 
 
 def enabled() -> bool:
-    return bool(settings.openai_api_key)
+    key = {"gemini": settings.gemini_api_key, "openai": settings.openai_api_key}.get(settings.live_provider)
+    return bool(key)
 
 
 _llm = None
@@ -225,7 +228,7 @@ async def run(ws: WebSocket, app, user: str) -> None:
         async def send(message: dict) -> None:
             await ws.send_text(json.dumps(message))
 
-        provider = {"openai": _openai}.get(settings.live_provider)
+        provider = {"gemini": _gemini, "openai": _openai}.get(settings.live_provider)
         if provider is None:
             await send({"type": "error", "message": f"Unknown live provider {settings.live_provider}"})
             return
@@ -283,14 +286,14 @@ async def _openai(ws: WebSocket, send: Send, instructions: str, tools: Toolbox) 
             "input": {
                 "format": pcm,
                 "noise_reduction": {"type": "near_field"},
-                "transcription": {"model": settings.live_transcription_model, "language": "en"},
+                "transcription": {"model": settings.openai_transcription_model, "language": "en"},
                 "turn_detection": {"type": "semantic_vad", "eagerness": "high"},
             },
-            "output": {"format": pcm, "voice": settings.live_voice},
+            "output": {"format": pcm, "voice": settings.openai_voice},
         },
         "tools": TOOLS,
     }
-    async with _client().realtime.connect(model=settings.live_model, max_retries=0) as conn:
+    async with _client().realtime.connect(model=settings.openai_live_model, max_retries=0) as conn:
         await conn.session.update(session=session)
 
         async def to_model(chunk: bytes) -> None:
@@ -327,5 +330,85 @@ async def _openai(ws: WebSocket, send: Send, instructions: str, tools: Toolbox) 
                 elif kind == "error":
                     log.warning("assistant openai error: %s", event.error)
                     await send({"type": "error", "message": event.error.message})
+
+        await _until_first(_from_browser(ws, to_model), from_model())
+
+
+# --- Gemini Live -----------------------------------------------------------------
+
+GEMINI_URL = (
+    "wss://generativelanguage.googleapis.com/ws/"
+    "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+)
+
+
+async def _gemini(ws: WebSocket, send: Send, instructions: str, tools: Toolbox) -> None:
+    setup = {
+        "model": f"models/{settings.gemini_live_model}",
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": settings.gemini_voice}}},
+        },
+        "systemInstruction": {"parts": [{"text": instructions}]},
+        "tools": [{"functionDeclarations": [
+            {"name": t["name"], "description": t["description"], "parametersJsonSchema": t["parameters"]}
+            for t in TOOLS
+        ]}],
+        "inputAudioTranscription": {},
+        "outputAudioTranscription": {},
+    }
+    headers = {"x-goog-api-key": settings.gemini_api_key}
+    async with websockets.connect(GEMINI_URL, additional_headers=headers, max_size=None) as conn:
+        await conn.send(json.dumps({"setup": setup}))
+
+        async def to_model(chunk: bytes) -> None:
+            audio = {"data": base64.b64encode(chunk).decode(), "mimeType": f"audio/pcm;rate={SAMPLE_RATE}"}
+            await conn.send(json.dumps({"realtimeInput": {"audio": audio}}))
+
+        async def from_model() -> None:
+            heard, said = "", ""
+            answered = False  # the model has spoken since its last tool call
+
+            async def flush_heard() -> None:
+                nonlocal heard
+                if heard.strip():
+                    await send({"type": "transcript", "text": heard.strip()})
+                heard = ""
+
+            async for raw in conn:
+                message = json.loads(raw)
+                if "setupComplete" in message:
+                    await send({"type": "ready"})
+                elif "toolCall" in message:
+                    await flush_heard()
+                    responses, changed = [], []
+                    for call in message["toolCall"].get("functionCalls", []):
+                        output, actions = await tools.call(call["name"], json.dumps(call.get("args", {})))
+                        changed += actions
+                        responses.append({"id": call.get("id"), "name": call["name"], "response": {"result": output}})
+                    await conn.send(json.dumps({"toolResponse": {"functionResponses": responses}}))
+                    if changed:
+                        await send({"type": "actions", "actions": changed})
+                    answered = False
+                elif content := message.get("serverContent"):
+                    if text := content.get("inputTranscription", {}).get("text"):
+                        if not heard:
+                            await send({"type": "speech"})
+                        heard += text
+                    for part in content.get("modelTurn", {}).get("parts", []):
+                        if data := part.get("inlineData", {}).get("data"):
+                            await flush_heard()
+                            answered = True
+                            await ws.send_bytes(base64.b64decode(data))
+                    if text := content.get("outputTranscription", {}).get("text"):
+                        said += text
+                    if content.get("turnComplete") and answered:
+                        await flush_heard()
+                        if said.strip():
+                            await send({"type": "reply", "text": said.strip()})
+                        said = ""
+                        await send({"type": "turn_done"})
+                elif "goAway" in message:
+                    log.info("gemini is closing the session: %s", message["goAway"])
 
         await _until_first(_from_browser(ws, to_model), from_model())

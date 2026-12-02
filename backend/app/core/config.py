@@ -61,12 +61,15 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-6-luna"
     # Experimental voice assistant on the shopping list: a live speech-to-speech
-    # model, with the key above.
-    live_provider: str = "openai"  # later also "gemini"
-    live_model: str = "gpt-realtime-2.1-mini"
-    live_voice: str = "marin"
-    live_transcription_model: str = "gpt-4o-mini-transcribe"  # shows what was heard
+    # model on Gemini (free tier) or OpenAI Realtime (with the key above).
+    live_provider: str = "gemini"
     live_max_seconds: int = 120
+    gemini_api_key: str = ""
+    gemini_live_model: str = "gemini-3.1-flash-live-preview"
+    gemini_voice: str = "Kore"
+    openai_live_model: str = "gpt-realtime-2.1-mini"
+    openai_voice: str = "marin"
+    openai_transcription_model: str = "gpt-4o-mini-transcribe"  # shows what was heard
 
 
 settings = Settings()
