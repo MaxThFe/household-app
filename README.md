@@ -23,14 +23,14 @@ A household PWA for two people:
 
 ## Deployment
 
-Every push to `main` runs the backend tests and the frontend build on GitHub Actions. When they pass, CI moves the `deploy` branch to that commit. On the server, `deploy.sh` runs from cron every minute: when `deploy` has moved, it builds both images locally from that commit and restarts the containers. Images are never pushed to a registry.
+Pushes to `main` that pass CI are built and deployed on the server by `deploy.sh` (cron, every minute).
 
 ```bash
-cp backend/.env.example backend/.env   # fill in what you use; every integration is optional
-./deploy.sh                            # or, for a local build of the working tree: docker compose up -d --build
+cp backend/.env.example backend/.env   # every integration is optional
+./deploy.sh
 ```
 
-The frontend listens on port 8080 (set `FRONTEND_PORT` in a `.env` next to `docker-compose.yml` to change it). Data lives in `backend/data`.
+Frontend on port 8080 (`FRONTEND_PORT` to change), data in `backend/data`.
 
 Picnic and Roborock need a one-time login per account, which saves a token in `backend/data`:
 
