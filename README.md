@@ -23,7 +23,7 @@ A household PWA for two people:
 
 ## Deployment
 
-Pushes to `main` that pass CI are built and deployed on the server by `deploy.sh` (cron, every minute).
+Pushes to `main` that pass CI are built and deployed on the server by `deploy.sh`.
 
 ```bash
 cp backend/.env.example backend/.env   # every integration is optional
