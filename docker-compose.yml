@@ -1,6 +1,6 @@
 services:
   backend:
-    image: ghcr.io/maxthfe/household-app/backend:latest
+    image: household-app-backend:latest
     build: ./backend
     restart: unless-stopped
     env_file: backend/.env
@@ -12,7 +12,7 @@ services:
       - /run/dbus:/run/dbus:ro
 
   frontend:
-    image: ghcr.io/maxthfe/household-app/frontend:latest
+    image: household-app-frontend:latest
     build: ./frontend
     restart: unless-stopped
     ports:

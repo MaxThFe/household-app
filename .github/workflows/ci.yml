@@ -1,0 +1,54 @@
+name: CI
+
+# Tests every push to main. When everything passes, the deploy branch is moved
+# to that commit; gaia's deploy.sh watches that branch and builds and deploys
+# it locally. No images leave gaia.
+
+on:
+  push:
+    branches: [main]
+
+# A newer push supersedes an older one still running, so deploy never moves back.
+concurrency:
+  group: ci-main
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen
+      - run: uv run pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  mark-deployable:
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: git push --force origin "$GITHUB_SHA:refs/heads/deploy"
