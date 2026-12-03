@@ -19,6 +19,7 @@ from functools import lru_cache
 
 # slug, label — this order is the default aisle order for every market
 SECTIONS: list[tuple[str, str]] = [
+    ("pasta_world", "Pasta & World Foods"),
     ("Fruit & Veggies", "Fruit & Veggies"),
     ("bakery", "Bakery"),
     ("dairy", "Dairy & Eggs"),
@@ -49,6 +50,24 @@ DEFAULT_MARKET = MARKET_SLUGS[0]
 # so "müsli" and "musli" are the same keyword. Common alternative spellings
 # that folding does NOT unify ("muesli") are listed explicitly.
 KEYWORDS: dict[str, list[str]] = {
+    # Lidl's first aisle: pasta, tomato products, wraps and world-food sauces.
+    "pasta_world": [
+        # en
+        "canned tomato", "chili sauce", "chilli sauce", "chopped tomato",
+        "diced tomato", "enchilada", "fajita", "jalapeno", "lasagne sheet",
+        "linguine", "macaroni", "noodle", "orzo", "passata", "pasta",
+        "pasta sauce", "penne", "pesto", "ravioli", "salsa", "spaghetti",
+        "sriracha", "sun-dried tomato", "sundried tomato", "sweet chili",
+        "taco", "tagliatelle", "tinned tomato", "tomato paste",
+        "tomato puree", "tomato sauce", "tortellini", "tortilla",
+        "vermicelli", "wrap",
+        # de
+        "dosentomaten", "gehackte tomaten", "lasagneplatten", "makkaroni",
+        "nudeln", "passierte tomaten", "tomatenmark", "tomatensoße",
+        # nl
+        "gepelde tomaten", "mie", "noedels", "pastasaus", "tomatenblokjes",
+        "tomatenpuree", "tomatensaus",
+    ],
     "Fruit & Veggies": [
         # en
         "apple", "apricot", "artichoke", "arugula", "asparagus", "aubergine",
@@ -96,7 +115,7 @@ KEYWORDS: dict[str, list[str]] = {
         "baguette", "bagel", "bread", "brioche", "bun", "ciabatta",
         "croissant", "crumpet", "danish", "flatbread", "focaccia", "muffin",
         "naan", "pita", "pitta", "pretzel", "roll", "rye", "scone",
-        "sourdough", "tortilla wrap", "wrap",
+        "sourdough", 
         # de
         "brezel", "brot", "brötchen", "broetchen", "hörnchen", "knäckebrot",
         "sauerteig", "semmel", "toast", "vollkornbrot", "zwieback",
@@ -170,16 +189,16 @@ KEYWORDS: dict[str, list[str]] = {
     "pantry": [
         # en
         "barley", "basmati", "breadcrumb", "bulgur", "cereal", "couscous",
-        "crouton", "farro", "granola", "lasagne sheet", "lentil", "linguine",
-        "macaroni", "muesli", "noodle", "oat", "orzo", "pasta", "penne",
-        "polenta", "quinoa", "ramen", "ravioli", "rice", "risotto",
-        "spaghetti", "split pea", "tagliatelle", "tortellini", "vermicelli",
+        "crouton", "farro", "granola", "lentil", 
+        "muesli", "oat", 
+        "polenta", "quinoa", "ramen", "rice", "risotto",
+        "split pea", 
         # de
-        "cornflakes", "grieß", "haferflocken", "lasagneplatten", "linsen",
-        "makkaroni", "müsli", "nudeln", "paniermehl", "reis",
+        "cornflakes", "grieß", "haferflocken", "linsen",
+        "müsli", "paniermehl", "reis",
         "semmelbrösel",
         # nl
-        "havermout", "linzen", "macaroni", "mie", "noedels",
+        "havermout", "linzen", 
         "ontbijtgranen", "paneermeel", "rijst",
     ],
     "canned": [
@@ -187,20 +206,20 @@ KEYWORDS: dict[str, list[str]] = {
         "baked bean", "black bean", "borlotti", "broth", "butter bean",
         "cannellini", "canned", "capers", "chickpea", "coconut milk",
         "gherkin", "hummus", "jam", "kidney bean", "ketchup", "mayonnaise",
-        "mustard", "olive", "passata", "peanut butter", "pesto", "pickle",
-        "salsa", "sauce", "soy sauce", "stock", "sundried tomato",
-        "sun-dried tomato", "tahini", "tinned", "tomato paste",
-        "tomato puree", "tuna can", "vinegar",
+        "mustard", "olive", "peanut butter", "pickle",
+        "sauce", "soy sauce", "stock", 
+        "tahini", "tinned", 
+        "tuna can", "vinegar",
         # de
         "bohnen", "brühe", "dose", "essig", "gemüsebrühe", "gewürzgurken",
         "kichererbsen", "kokosmilch", "konfitüre", "konserve", "mais",
-        "majonäse", "marmelade", "oliven", "passierte tomaten", "senf",
-        "sojasoße", "sojasauce", "soße", "tomatenmark",
+        "majonäse", "marmelade", "oliven", "senf",
+        "sojasoße", "sojasauce", "soße", 
         # nl
         "appelmoes", "augurken", "azijn", "blik", "bonen", "bouillon",
-        "gepelde tomaten", "kikkererwten", "kokosmelk", "mayonaise",
+        "kikkererwten", "kokosmelk", "mayonaise",
         "mosterd", "olijven", "pindakaas", "saus", "sojasaus",
-        "tomatenpuree",
+        
     ],
     "baking": [
         # en
