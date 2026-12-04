@@ -1,14 +1,13 @@
 import { useState, useEffect, useMemo } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { api, SensorHistory, SensorSeriesInfo } from '../api/client'
 import LineChart, { ChartSeries } from '../components/LineChart'
 import { Thermostats } from '../components/Thermostats'
+import { PageHeader } from '../components/ui'
 
 // Colour identifies the room; the metrics live in separate charts, so a
-// single fixed order is all that is needed. Darker than the app's accents so
-// white pill text clears 4.5:1 (5.4 / 6.9 / 5.3); still passes the CVD,
-// chroma and lightness-band checks.
-const ROOM_COLORS = ['#B8431F', '#534AB7', '#0F7A55']
+// single fixed order is all that is needed.
+const ROOM_COLORS = ['#C2502E', '#5B4FD6', '#2E7D5B']
 
 /** Local datetime in the format <input type="datetime-local"> expects. */
 function toLocalInput(d: Date): string {
@@ -17,8 +16,6 @@ function toLocalInput(d: Date): string {
 }
 
 export default function Rooms() {
-  const navigate = useNavigate()
-
   // The whole view lives in the query string: range and hidden series. Each
   // change pushes a history entry, so back returns to the previous chart and
   // the URL can be shared or bookmarked as-is.
@@ -119,33 +116,25 @@ export default function Rooms() {
 
   return (
     <div>
-      <div className="page-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button onClick={() => navigate('/')} style={{ display: 'flex', padding: 4, marginLeft: -4, color: 'var(--text-secondary)' }}>
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-              <path d="M12 4l-6 6 6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-          <p style={{ fontSize: 22, fontWeight: 500 }}>Rooms</p>
-        </div>
-      </div>
+      <PageHeader title="Rooms" back="/" />
 
-      <div style={{ padding: '16px 20px' }}>
+      <div className="feed">
         <Thermostats />
 
         {/* Full width rather than side by side: two datetime-locals in a 480px
             column are too narrow to show the date and the clock together. */}
-        <div style={{ marginBottom: 16 }}>
+        <section className="panel" style={{ padding: '12px 16px 4px' }}>
           {([['From', start, 'from'], ['To', end, 'to']] as const).map(([label, value, key]) => (
             <label key={key} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-              <span className="section-label" style={{ width: 38, margin: 0 }}>{label}</span>
+              <span className="section-label" style={{ width: 40, margin: 0 }}>{label}</span>
               <input
-                type="datetime-local" className="form-input" style={{ flex: 1 }} value={value}
+                type="datetime-local" className="form-input"
+                style={{ flex: 1, background: 'var(--bg-inactive)', border: 'none' }} value={value}
                 onChange={e => update(key, e.target.value)}
               />
             </label>
           ))}
-        </div>
+        </section>
 
         {metrics.map(metric => {
           const series: ChartSeries[] = metric.rooms
@@ -161,12 +150,12 @@ export default function Rooms() {
             })
 
           return (
-            <div key={metric.key} style={{ marginBottom: 20 }}>
-              <p className="section-label">{metric.label}</p>
+            <section key={metric.key} className="panel">
+              <div className="panel-h"><h2>{metric.label}</h2></div>
 
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0 10px' }}>
-                {/* The pills are the legend: an active one is filled with the
-                    line's colour, so the chart needs no separate key. */}
+              <div className="toggles">
+                {/* The toggles are the legend: the dot carries the line's
+                    colour, so the chart needs no separate key. */}
                 {metric.rooms.map(room => {
                   const key = `${room}:${metric.key}`
                   const i = rooms.indexOf(room)
@@ -174,28 +163,22 @@ export default function Rooms() {
                   return (
                     <button
                       key={key}
-                      className="pill"
+                      className={`toggle${hidden ? ' off' : ''}`}
                       onClick={() => toggle(key)}
-                      style={{
-                        fontWeight: 500,
-                        color: hidden ? '#6B5D4D' : '#FFFFFF',
-                        background: hidden
-                          ? 'var(--bg-inactive)'
-                          : ROOM_COLORS[i % ROOM_COLORS.length],
-                      }}
                     >
+                      <i style={{ background: ROOM_COLORS[i % ROOM_COLORS.length] }} />
                       {room}
                     </button>
                   )
                 })}
               </div>
 
-              {series.length === 0 ? (
-                <div className="card-dashed" style={{ padding: 24, textAlign: 'center', fontSize: 13 }}>
-                  No rooms selected
-                </div>
-              ) : (
-                <div className="card" style={{ padding: '12px 10px' }}>
+              <div className="chart-wrap">
+                {series.length === 0 ? (
+                  <div className="card-dashed" style={{ padding: 24, fontSize: 13, color: 'var(--text-faint)', fontWeight: 400, cursor: 'default', marginBottom: 0 }}>
+                    No rooms selected
+                  </div>
+                ) : (
                   <LineChart
                     series={series}
                     unit={metric.unit}
@@ -205,9 +188,9 @@ export default function Rooms() {
                     // Half a degree matters; half a percent of humidity does not.
                     decimals={metric.key === 'temperature' ? 1 : 0}
                   />
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            </section>
           )
         })}
       </div>

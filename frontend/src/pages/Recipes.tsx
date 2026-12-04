@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { api, Recipe, Ingredient } from '../api/client'
 import { Modal } from '../components/Modal'
+import { CloseIcon, PageHeader, PlusIcon, SearchIcon } from '../components/ui'
 
 const ALL_TAGS = ['Quick', 'Veggie', 'Vegan', 'Pasta', 'Rice', 'Soup', 'Salad', 'Meat', 'Fish', 'Breakfast']
 
@@ -112,7 +113,7 @@ function RecipeForm({ initial, onClose, onSaved }: RecipeFormProps) {
       <div style={{ marginBottom: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
           <label className="form-label" style={{ margin: 0 }}>Ingredients</label>
-          <button style={{ fontSize: 12, color: 'var(--text-secondary)', textDecoration: 'underline' }} onClick={addIngredient}>
+          <button className="see-link" style={{ fontSize: 13 }} onClick={addIngredient}>
             + Add
           </button>
         </div>
@@ -143,7 +144,7 @@ function RecipeForm({ initial, onClose, onSaved }: RecipeFormProps) {
               onChange={e => updateIngredient(i, 'unit', e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addIngredient() } }}
             />
-            <button onClick={() => removeIngredient(i)} style={{ color: 'var(--accent-red)', fontSize: 18, padding: '0 4px' }}>×</button>
+            <button aria-label="Remove ingredient" onClick={() => removeIngredient(i)} style={{ color: 'var(--text-muted)', padding: '0 4px', display: 'grid', placeItems: 'center' }}><CloseIcon /></button>
           </div>
         ))}
       </div>
@@ -207,14 +208,14 @@ function RecipeDetail({ recipe, onClose, onDeleted, onEdit }: RecipeDetailProps)
 
       {recipe.ingredients.length > 0 && (
         <div style={{ marginBottom: 16 }}>
-          <p style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.4 }}>
+          <p className="section-label">
             Ingredients
           </p>
           {recipe.ingredients.map(ing => (
             <div key={ing.id} className="ingredient-row">
-              <span style={{ flex: 1, fontSize: 14 }}>{ing.name}</span>
+              <span style={{ flex: 1, fontSize: 15 }}>{ing.name}</span>
               {ing.quantity && (
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{ing.quantity} {ing.unit}</span>
+                <span className="row-qty">{ing.quantity} {ing.unit}</span>
               )}
             </div>
           ))}
@@ -223,7 +224,7 @@ function RecipeDetail({ recipe, onClose, onDeleted, onEdit }: RecipeDetailProps)
 
       {recipe.notes && (
         <div>
-          <p style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 0.4 }}>Notes</p>
+          <p className="section-label">Notes</p>
           <p style={{ fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{recipe.notes}</p>
         </div>
       )}
@@ -251,38 +252,23 @@ export default function Recipes() {
 
   return (
     <div>
-      {/* Header */}
-      <div className="page-header">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <p style={{ fontSize: 22, fontWeight: 500 }}>Recipes</p>
-          <button className="add-btn" onClick={() => setEditing('new')}>
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-              <path d="M9 3v12M3 9h12" stroke="var(--text-on-dark)" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
-
+      <PageHeader title="Recipes" subtitle={!loading ? `${recipes.length} ${recipes.length === 1 ? 'recipe' : 'recipes'}` : undefined}>
+        <button className="add-btn" aria-label="New recipe" onClick={() => setEditing('new')}>
+          <PlusIcon />
+        </button>
+      </PageHeader>
+      <div className="header-search">
         <div className="search-input">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-            <circle cx="7" cy="7" r="4.5" stroke="var(--text-secondary)" strokeWidth="1.3" />
-            <path d="M10.5 10.5L14 14" stroke="var(--text-secondary)" strokeWidth="1.3" strokeLinecap="round" />
-          </svg>
+          <SearchIcon />
           <input
-            placeholder="Search recipes…"
+            placeholder="Search recipes"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
         </div>
-
       </div>
 
-      <div style={{ padding: '16px 20px' }}>
-        {!loading && (
-          <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 12 }}>
-            {recipes.length} {recipes.length === 1 ? 'recipe' : 'recipes'}
-          </p>
-        )}
-
+      <div className="feed">
         {loading ? (
           <div className="loading">Loading…</div>
         ) : recipes.length === 0 ? (
@@ -290,29 +276,24 @@ export default function Recipes() {
             {search ? 'No matching recipes' : 'No recipes yet. Add one!'}
           </div>
         ) : (
-          recipes.map(recipe => {
-            const tagList = recipe.tags ? recipe.tags.split(',').map(t => t.trim()).filter(Boolean) : []
-            return (
-              <div
-                key={recipe.id}
-                className="card"
-                style={{ cursor: 'pointer' }}
-                onClick={() => setSelected(recipe)}
-              >
-                <p style={{ fontSize: 15, fontWeight: 500 }}>{recipe.name}</p>
-                {recipe.ingredients.length > 0 && (
-                  <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.4 }}>
-                    {recipe.ingredients.map(i => i.name).join(', ')}
-                  </p>
-                )}
-                {tagList.length > 0 && (
-                  <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-                    {tagList.map(t => <span key={t} className="tag-pill">{t}</span>)}
-                  </div>
-                )}
-              </div>
-            )
-          })
+          <div className="panel">
+            {recipes.map(recipe => {
+              const tagList = recipe.tags ? recipe.tags.split(',').map(t => t.trim()).filter(Boolean) : []
+              return (
+                <div key={recipe.id} className="recipe-row" onClick={() => setSelected(recipe)}>
+                  <h4>{recipe.name}</h4>
+                  {recipe.ingredients.length > 0 && (
+                    <p>{recipe.ingredients.map(i => i.name).join(', ')}</p>
+                  )}
+                  {tagList.length > 0 && (
+                    <div className="tags">
+                      {tagList.map(t => <span key={t} className="tag-pill">{t}</span>)}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
         )}
       </div>
 

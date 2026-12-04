@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import {
   api,
   FailingAccount,
@@ -12,14 +12,14 @@ import {
 } from '../api/client'
 import { useAuth } from '../App'
 import { Modal } from '../components/Modal'
+import { PageHeader } from '../components/ui'
 
 // Colour identifies the store, in a fixed order that is also the stacking
-// order from the baseline up. Validated as a categorical set on white
-// (lightness band, chroma, CVD and contrast all pass).
+// order from the baseline up.
 const STORES: { key: GroceryStore, label: string, color: string }[] = [
-  { key: 'picnic', label: 'Picnic', color: '#B8431F' },
-  { key: 'ah', label: 'Albert Heijn', color: '#1F6FB8' },
-  { key: 'lidl', label: 'Lidl', color: '#8A6D00' },
+  { key: 'picnic', label: 'Picnic', color: '#B5654A' },
+  { key: 'ah', label: 'Albert Heijn', color: '#2E6FD0' },
+  { key: 'lidl', label: 'Lidl', color: '#E8A33D' },
 ]
 const STORE_BY_KEY = Object.fromEntries(STORES.map(s => [s.key, s]))
 
@@ -51,7 +51,6 @@ function monthRange(first: string): string[] {
 }
 
 export default function Spending() {
-  const navigate = useNavigate()
   const { config } = useAuth()
   const [params, setParams] = useSearchParams()
   const who = params.get('who') ?? ''
@@ -108,65 +107,50 @@ export default function Spending() {
 
   return (
     <div>
-      <div className="page-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button onClick={() => navigate('/')} style={{ display: 'flex', padding: 4, marginLeft: -4, color: 'var(--text-secondary)' }}>
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-              <path d="M12 4l-6 6 6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+      <PageHeader title="Groceries" back="/" />
+      <div className="filter-bar">
+        {filters.map(([key, label]) => (
+          <button
+            key={key || 'all'}
+            className={`pill ${who === key ? 'pill-active' : 'pill-inactive'}`}
+            onClick={() => update('who', key)}
+          >
+            {label}
           </button>
-          <p style={{ fontSize: 22, fontWeight: 500 }}>Groceries</p>
-        </div>
+        ))}
       </div>
 
-      <div style={{ padding: '16px 20px' }}>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 16 }}>
-          {filters.map(([key, label]) => (
-            <button
-              key={key || 'all'}
-              className={`pill ${who === key ? 'pill-active' : 'pill-inactive'}`}
-              onClick={() => update('who', key)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
+      <div className="feed">
         {who === 'stats' ? <Stats /> : (
           <>
-          {selected && (
-            <div style={{ marginBottom: 16 }}>
-              <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{monthLabel(selected, 'long')}</p>
-              <p style={{ fontSize: 30, fontWeight: 500, marginTop: 2 }}>{money(monthTotal(selected))}</p>
-            </div>
-          )}
-
-          {range.length > 0 && (
-            <div className="card" style={{ padding: '12px 10px' }}>
-              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', margin: '0 6px 8px' }}>
-                {STORES.map(s => (
-                  <span key={s.key} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-secondary)' }}>
-                    <span style={{ width: 10, height: 10, borderRadius: 3, background: s.color }} />
-                    {s.label}
-                  </span>
-                ))}
-              </div>
-              <MonthBars range={range} byMonth={byMonth} selected={selected} onSelect={m => update('month', m)} />
-            </div>
+          {(selected || range.length > 0) && (
+            <section className="panel">
+              {selected && (
+                <div className="big-total">
+                  <small>{monthLabel(selected, 'long')}</small>
+                  <b>{money(monthTotal(selected))}</b>
+                </div>
+              )}
+              {range.length > 0 && (
+                <div className="chart-wrap" style={{ paddingTop: 8 }}>
+                  <MonthBars range={range} byMonth={byMonth} selected={selected} onSelect={m => update('month', m)} />
+                </div>
+              )}
+            </section>
           )}
 
           {selected && (
-            <div style={{ margin: '20px 0' }}>
-              <p className="section-label">By store</p>
+            <section className="panel">
+              <div className="panel-h"><h2>By store</h2></div>
               <div className="list-card">
                 {STORES.map(s => {
                   const cents = byMonth.get(selected)?.get(s.key) ?? 0
                   const count = months.find(m => m.month === selected && m.store === s.key)?.purchases ?? 0
                   return (
-                    <div key={s.key} className="list-row" style={{ fontSize: 14 }}>
-                      <span style={{ width: 10, height: 10, borderRadius: 3, background: s.color, flexShrink: 0 }} />
+                    <div key={s.key} className="list-row">
+                      <span className="sq" style={{ background: s.color }} />
                       <span style={{ flex: 1 }}>{s.label}</span>
-                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      <span className="row-qty">
                         {count} {count === 1 ? 'receipt' : 'receipts'}
                       </span>
                       <span style={{ width: 84, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{money(cents)}</span>
@@ -174,24 +158,24 @@ export default function Spending() {
                   )
                 })}
               </div>
-            </div>
+            </section>
           )}
 
           {purchases.length > 0 && (
-            <div style={{ marginBottom: 20 }}>
-              <p className="section-label">Receipts</p>
+            <section className="panel">
+              <div className="panel-h"><h2>Receipts</h2></div>
               <div className="list-card">
                 {purchases.map(p => (
                   <div
                     key={p.id}
                     className="list-row"
-                    style={{ cursor: 'pointer', fontSize: 14 }}
+                    style={{ cursor: 'pointer' }}
                     onClick={() => api.spending.purchase(p.id).then(setOpen).catch(() => {})}
                   >
-                    <span style={{ width: 10, height: 10, borderRadius: 3, background: STORE_BY_KEY[p.store].color, flexShrink: 0 }} />
+                    <span className="sq" style={{ background: STORE_BY_KEY[p.store].color }} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <p>{STORE_BY_KEY[p.store].label}</p>
-                      <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      <p className="row-sub">
                         {new Date(p.purchased_at).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}
                         {' · '}{p.person}{' · '}{p.item_count} {p.item_count === 1 ? 'item' : 'items'}
                       </p>
@@ -200,16 +184,16 @@ export default function Spending() {
                   </div>
                 ))}
               </div>
-            </div>
+            </section>
           )}
           </>
         )}
 
         {failing && (
-          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 8 }}>
-            <span className="pill" style={{ gap: 6, cursor: 'default', background: 'var(--bg-inactive)', color: '#6B5D4D' }}>
+          <div style={{ display: 'flex', justifyContent: 'center', padding: '4px 16px 0' }}>
+            <span className="meta" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textAlign: 'center' }}>
               <span style={{
-                width: 8, height: 8, borderRadius: 4,
+                width: 8, height: 8, borderRadius: 4, flexShrink: 0,
                 background: failing.length ? 'var(--accent-red)' : 'var(--accent-green)',
               }} />
               {failing.length
@@ -274,8 +258,8 @@ function MonthBars({ range, byMonth, selected, onSelect }: {
       aria-label="Grocery spending per month, stacked by store">
       {ticks.map(t => (
         <g key={t}>
-          <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} stroke="#EDE6DC" strokeWidth={t === 0 ? 1 : 0.5} />
-          <text x={PAD.left - 6} y={y(t) + 4} textAnchor="end" fontSize={12} fill="#8B7D6B">
+          <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} stroke="#EBEAE7" strokeWidth={t === 0 ? 1 : 0.5} />
+          <text x={PAD.left - 6} y={y(t) + 4} textAnchor="end" fontSize={11} fill="#888">
             {euroRound.format(t)}
           </text>
         </g>
@@ -290,7 +274,7 @@ function MonthBars({ range, byMonth, selected, onSelect }: {
         let base = 0
         return (
           <g key={month} onClick={() => onSelect(month)} style={{ cursor: 'pointer' }}
-            opacity={isSelected ? 1 : 0.55}>
+            opacity={isSelected ? 1 : 0.5}>
             {/* Hit target: the whole column, not just the bar. */}
             <rect x={PAD.left + slot * i} y={PAD.top} width={slot} height={PLOT_H + PAD.bottom} fill="transparent" />
             {segments.map((seg, j) => {
@@ -304,12 +288,12 @@ function MonthBars({ range, byMonth, selected, onSelect }: {
                 : <rect key={seg.store.key} x={x} y={top} width={barW} height={h} fill={seg.store.color} />
             })}
             {isSelected && totals[i] > 0 && (
-              <text x={cx} y={y(totals[i]) - 6} textAnchor="middle" fontSize={12} fontWeight={500} fill="#4A3F35">
+              <text x={cx} y={y(totals[i]) - 6} textAnchor="middle" fontSize={12} fontWeight={600} fill="#3A3C41">
                 {euroRound.format(totals[i])}
               </text>
             )}
             <text x={cx} y={H - 8} textAnchor="middle" fontSize={12}
-              fill={isSelected ? '#4A3F35' : '#8B7D6B'} fontWeight={isSelected ? 500 : 400}>
+              fill={isSelected ? '#3A3C41' : '#888'} fontWeight={isSelected ? 600 : 400}>
               {monthLabel(month)}
             </text>
             <title>
@@ -331,7 +315,7 @@ function Stats() {
   useEffect(() => { api.spending.stats().then(setStats).catch(() => {}) }, [])
   if (!stats) return null
   if (stats.per_month_cents.total === null) {
-    return <div className="card-dashed" style={{ fontSize: 13 }}>No complete month yet</div>
+    return <div className="empty-state">No complete month yet</div>
   }
   const runs = (n: number) => n.toLocaleString('nl-NL', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
   const sections: [string, Stat, (n: number) => string][] = [
@@ -341,16 +325,16 @@ function Stats() {
     ['Avg per run', stats.per_run_cents, money],
   ]
   return (
-    <div className="list-card" style={{ marginBottom: 20 }}>
+    <div className="list-card">
       {sections.flatMap(([label, stat, format]) => [
-        <div key={label} className="list-row" style={{ fontSize: 14 }}>
-          <span style={{ flex: 1 }}>{label}</span>
-          <span style={{ fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
+        <div key={label} className="list-row">
+          <span style={{ flex: 1, fontWeight: 500 }}>{label}</span>
+          <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
             {stat.total !== null ? format(stat.total) : '–'}
           </span>
         </div>,
         ...Object.entries(stat.by_person).map(([person, value]) => (
-          <div key={`${label}:${person}`} className="list-row" style={{ fontSize: 13, paddingLeft: 32, color: 'var(--text-secondary)' }}>
+          <div key={`${label}:${person}`} className="list-row" style={{ fontSize: 14, paddingLeft: 16, color: 'var(--text-secondary)' }}>
             <span style={{ flex: 1 }}>{person}</span>
             <span style={{ fontVariantNumeric: 'tabular-nums' }}>{format(value)}</span>
           </div>
@@ -377,7 +361,7 @@ function ReceiptItems({ purchase, onDeleted }: { purchase: PurchaseDetail, onDel
   return (
     <div>
       {purchase.items.map(item => (
-        <div key={item.line_no} style={{ display: 'flex', gap: 8, padding: '6px 0', borderBottom: '0.5px solid var(--border)', fontSize: 14 }}>
+        <div key={item.line_no} style={{ display: 'flex', gap: 8, padding: '9px 0', borderBottom: '1px solid var(--divider)', fontSize: 15 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <p>{item.name}</p>
             {item.discount_cents > 0 && (
@@ -389,7 +373,7 @@ function ReceiptItems({ purchase, onDeleted }: { purchase: PurchaseDetail, onDel
           </span>
         </div>
       ))}
-      <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0 0', fontSize: 15, fontWeight: 500 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 0 0', fontSize: 16, fontWeight: 600 }}>
         <span>Total paid</span>
         <span style={{ fontVariantNumeric: 'tabular-nums' }}>{money(purchase.total_cents)}</span>
       </div>

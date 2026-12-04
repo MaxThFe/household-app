@@ -5,6 +5,7 @@ import { PicnicSheet } from '../components/PicnicSheet'
 import { AssistantSheet, primeAssistantAudio } from '../components/AssistantSheet'
 import { SectionOrderSheet } from '../components/SectionOrderSheet'
 import { Toast } from '../components/Toast'
+import { MicIcon, PageHeader, PlusIcon } from '../components/ui'
 
 const DEFAULT_CATEGORIES = ['supermarket', 'household']
 
@@ -231,17 +232,17 @@ function ShoppingRow({ item, onCheck, onEdit, pendingIds }: ShoppingRowProps) {
         checked={isPending}
         onChange={() => onCheck(item)}
       />
-      <div style={{ flex: 1, cursor: 'pointer' }} onClick={() => onEdit(item)}>
-        <p style={{ fontSize: 14, color: 'var(--text-primary)' }}>{item.name}</p>
+      <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => onEdit(item)}>
+        <p>{item.name}</p>
         {item.source_names && (
-          <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 1 }}>{item.source_names}</p>
+          <p className="row-sub">{item.source_names}</p>
         )}
         {item.is_manual === 1 && !item.source_names && (
-          <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 1 }}>manually added</p>
+          <p className="row-sub">manually added</p>
         )}
       </div>
       {item.quantity != null && (
-        <p style={{ fontSize: 12, color: 'var(--text-muted)', whiteSpace: 'nowrap', cursor: 'pointer' }} onClick={() => onEdit(item)}>
+        <p className="row-qty" style={{ cursor: 'pointer' }} onClick={() => onEdit(item)}>
           {item.quantity}{item.unit ? ` ${item.unit}` : ''}
         </p>
       )}
@@ -256,12 +257,13 @@ interface SectionProps {
   sectionOrder: string[] | null
   sections: SectionInfo[]
   headerRight?: React.ReactNode
+  footer?: React.ReactNode
   onCheck: (item: ShoppingItem) => void
   onEdit: (item: ShoppingItem) => void
   pendingIds: Set<number>
 }
 
-function Section({ title, items, sectionOrder, sections, headerRight, onCheck, onEdit, pendingIds }: SectionProps) {
+function Section({ title, items, sectionOrder, sections, headerRight, footer, onCheck, onEdit, pendingIds }: SectionProps) {
   if (items.length === 0) return null
 
   const sectionInfo = new Map(sections.map(s => [s.slug, s]))
@@ -276,8 +278,8 @@ function Section({ title, items, sectionOrder, sections, headerRight, onCheck, o
   return (
     <div className="shopping-group">
       <div className="shopping-group-header">
-        <span>{title}</span>
-        {headerRight ?? <span>{items.length} {items.length === 1 ? 'item' : 'items'}</span>}
+        <h2>{title}</h2>
+        {headerRight ?? <span className="meta">{items.length} {items.length === 1 ? 'item' : 'items'}</span>}
       </div>
       <div className="shopping-list-card">
         {showSections
@@ -295,15 +297,8 @@ function Section({ title, items, sectionOrder, sections, headerRight, onCheck, o
               <ShoppingRow key={item.id} item={item} onCheck={onCheck} onEdit={onEdit} pendingIds={pendingIds} />
             ))}
       </div>
+      {footer}
     </div>
-  )
-}
-
-function PencilIcon() {
-  return (
-    <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
-      <path d="M8.2 1.8l2 2L4 10H2V8l6.2-6.2z" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" />
-    </svg>
   )
 }
 
@@ -379,85 +374,50 @@ export default function Shopping() {
     list.markets.find(m => m.slug === market) ?? list.markets[0]
   const sectionOrder = activeMarket ? list.section_orders[activeMarket.slug] ?? null : null
 
-  const marketSwitcher = activeMarket && (
-    <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
-      {list.markets.map(m => {
-        const isActive = activeMarket.slug === m.slug
-        return (
-          <button
-            key={m.slug}
-            className={`pill ${isActive ? 'pill-active' : 'pill-inactive'}`}
-            style={{ gap: 6 }}
-            onClick={() => selectMarket(m.slug)}
-          >
-            {m.label}
-            {isActive && (
-              <span
-                role="button"
-                title="Edit aisle order"
-                onClick={e => { e.stopPropagation(); setShowOrderSheet(true) }}
-                style={{ display: 'inline-flex', opacity: 0.65 }}
-              >
-                <PencilIcon />
-              </span>
-            )}
-          </button>
-        )
-      })}
+  const marketSwitcher = activeMarket && list.markets.length > 0 && (
+    <div className="seg">
+      {list.markets.map(m => (
+        <button
+          key={m.slug}
+          className={activeMarket.slug === m.slug ? 'on' : ''}
+          onClick={() => selectMarket(m.slug)}
+        >
+          {m.label}
+        </button>
+      ))}
     </div>
+  )
+
+  const editOrderLink = activeMarket && (
+    <button className="edit-order" onClick={() => setShowOrderSheet(true)}>Edit aisle order</button>
   )
 
   return (
     <div>
-      {/* Header */}
-      <div className="page-header">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <p style={{ fontSize: 22, fontWeight: 500 }}>Shopping</p>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
-              {totalItems} {totalItems === 1 ? 'item' : 'items'}
-            </p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {totalItems > 0 && (
-              <button className="pill pill-inactive" style={{ gap: 6 }} onClick={() => setShowPicnic(true)}>
-                Order via Picnic
-                {picnicQuestions > 0 && (
-                  <span
-                    title="Questions waiting"
-                    style={{
-                      background: 'var(--accent-orange)', color: '#fff', borderRadius: 8,
-                      fontSize: 10, padding: '1px 6px', fontWeight: 500,
-                    }}
-                  >
-                    {picnicQuestions}
-                  </span>
-                )}
-              </button>
+      <PageHeader title="Shopping" subtitle={`${totalItems} ${totalItems === 1 ? 'item' : 'items'}`}>
+        {totalItems > 0 && (
+          <button className="pill-btn" onClick={() => setShowPicnic(true)}>
+            Order via Picnic
+            {picnicQuestions > 0 && (
+              <span className="badge" title="Questions waiting">{picnicQuestions}</span>
             )}
-            {assistantEnabled && (
-              <button className="add-btn" title="Assistant (experimental)" onClick={() => { primeAssistantAudio(); setShowAssistant(true) }}>
-                <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-                  <rect x="6.5" y="2.5" width="5" height="8" rx="2.5" stroke="var(--text-on-dark)" strokeWidth="1.5" />
-                  <path d="M4 8.5a5 5 0 0010 0M9 13.5V16" stroke="var(--text-on-dark)" strokeWidth="1.5" strokeLinecap="round" />
-                </svg>
-              </button>
-            )}
-            <button className="add-btn" title="Add item" onClick={() => setShowAddModal(true)}>
-              <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-                <path d="M9 3v12M3 9h12" stroke="var(--text-on-dark)" strokeWidth="1.5" strokeLinecap="round" />
-              </svg>
-            </button>
-          </div>
-        </div>
-      </div>
+          </button>
+        )}
+        {assistantEnabled && (
+          <button className="nav-btn" aria-label="Assistant" title="Assistant (experimental)" onClick={() => { primeAssistantAudio(); setShowAssistant(true) }}>
+            <MicIcon />
+          </button>
+        )}
+        <button className="add-btn" aria-label="Add item" title="Add item" onClick={() => setShowAddModal(true)}>
+          <PlusIcon />
+        </button>
+      </PageHeader>
 
-      <div style={{ padding: '16px 20px' }}>
+      <div className="feed">
         {loading ? (
           <div className="loading">Loading…</div>
         ) : totalItems === 0 ? (
           <div className="empty-state">
-            <p style={{ fontSize: 32, marginBottom: 12 }}>🛒</p>
             <p>Nothing to buy — you're all set!</p>
           </div>
         ) : (
@@ -470,6 +430,7 @@ export default function Shopping() {
                 sectionOrder={cat === 'supermarket' ? sectionOrder : null}
                 sections={list.sections}
                 headerRight={cat === 'supermarket' ? marketSwitcher : undefined}
+                footer={cat === 'supermarket' ? editOrderLink : undefined}
                 onCheck={handleCheck}
                 onEdit={setEditItem}
                 pendingIds={pendingIds}

@@ -20,11 +20,9 @@ export function TaskRow({ task, pending, onCheck, onEdit }: TaskRowProps) {
         checked={pending}
         onChange={() => onCheck(task)}
       />
-      <div style={{ flex: 1, cursor: 'pointer' }} onClick={() => onEdit(task)}>
-        <p style={{ fontSize: 14, color: 'var(--text-primary)' }}>{task.title}</p>
-        {subtitle && (
-          <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 1 }}>{subtitle}</p>
-        )}
+      <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => onEdit(task)}>
+        <p>{task.title}</p>
+        {subtitle && <p className="row-sub">{subtitle}</p>}
       </div>
     </div>
   )

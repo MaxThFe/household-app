@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { api, VacuumScheduleEntry, dateISO, getMondayFromWeek, toISOWeek } from '../api/client'
+import { CloseIcon, VacuumIcon } from './ui'
 
 interface Props {
   onClose: () => void
@@ -75,12 +76,13 @@ export function SettingsSidebar({ onClose }: Props) {
       <div className="sidebar-overlay" onClick={onClose} />
       <div className="sidebar-panel">
         <div className="sidebar-header">
-          <span style={{ fontSize: 17, fontWeight: 500 }}>Larry's Schedule</span>
-          <button onClick={onClose} style={{ fontSize: 20, color: 'var(--text-muted)', lineHeight: 1 }}>×</button>
+          <span className="page-title">Larry</span>
+          <button className="close-btn" aria-label="Close" onClick={onClose}><CloseIcon /></button>
         </div>
-        <div className="sidebar-body">
-          <p className="section-label">This week</p>
-          <div style={{ background: 'var(--bg-card)', border: '0.5px solid var(--border)', borderRadius: 'var(--radius-card)', overflow: 'hidden' }}>
+        <div className="sidebar-body feed">
+          <section className="panel">
+          <div className="panel-h"><h2>This week</h2><span className="meta">Tap a time to change it</span></div>
+          <div className="list-card">
             {schedule.map(entry => {
               const deleted = entry.clean_time === null
               const overridden = !entry.is_default && !deleted
@@ -89,8 +91,8 @@ export function SettingsSidebar({ onClose }: Props) {
                 return (
                   <div key={entry.date} className="vacuum-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 14, fontWeight: isToday(entry.date) ? 600 : 400 }}>{formatDay(entry.date)}</span>
-                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{entry.shift_type ?? 'Day off'}</span>
+                      <span style={{ fontSize: 15, fontWeight: isToday(entry.date) ? 600 : 500 }}>{formatDay(entry.date)}</span>
+                      <span className="row-sub">{entry.shift_type ?? 'Day off'}</span>
                     </div>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                       <input
@@ -98,18 +100,18 @@ export function SettingsSidebar({ onClose }: Props) {
                         value={editTime}
                         onChange={e => setEditTime(e.target.value)}
                         className="form-input"
-                        style={{ flex: 1, padding: '6px 10px', fontSize: 14 }}
+                        style={{ flex: 1, padding: '6px 10px' }}
                         autoFocus
                       />
                       <button
                         onClick={handleEditSave}
-                        style={{ padding: '6px 12px', background: 'var(--bg-active)', color: 'var(--text-on-dark)', borderRadius: 8, fontSize: 13, fontWeight: 500 }}
+                        className="pill pill-active"
                       >
                         Save
                       </button>
                       <button
                         onClick={handleEditCancel}
-                        style={{ padding: '6px 12px', background: 'var(--bg-inactive)', color: 'var(--text-primary)', borderRadius: 8, fontSize: 13 }}
+                        className="pill"
                       >
                         Cancel
                       </button>
@@ -124,34 +126,25 @@ export function SettingsSidebar({ onClose }: Props) {
                   className={`vacuum-row${deleted ? ' deleted' : ''}${overridden ? ' overridden' : ''}`}
                 >
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                        {formatDay(entry.date)}, {entry.shift_type ?? 'Day off'}
-                      </span>
-                      {isToday(entry.date) && (
-                        <span style={{ fontSize: 10, background: 'var(--bg-active)', color: 'var(--text-on-dark)', padding: '1px 6px', borderRadius: 8 }}>Today</span>
-                      )}
-                    </div>
-                    <div style={{ marginTop: 3 }}>
-                      {deleted ? (
-                        <span style={{ fontSize: 14, color: 'var(--accent-red)' }}>No cleaning</span>
-                      ) : (
-                        <button
-                          onClick={() => handleEditStart(entry)}
-                          style={{ fontSize: 16, fontWeight: 500, color: overridden ? 'var(--accent-purple)' : 'var(--text-primary)', padding: 0 }}
-                        >
-                          {entry.clean_time}
-                          {overridden && <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-muted)', marginLeft: 6 }}>edited</span>}
-                        </button>
-                      )}
-                    </div>
+                    <p className="vacuum-day">
+                      {formatDay(entry.date)} · {entry.shift_type ?? 'Day off'}
+                      {isToday(entry.date) && <span className="today-badge">Today</span>}
+                    </p>
+                    {deleted ? (
+                      <p className="vacuum-none">No cleaning</p>
+                    ) : (
+                      <button className="vacuum-time" onClick={() => handleEditStart(entry)}>
+                        {entry.clean_time}
+                        {overridden && <small>edited</small>}
+                      </button>
+                    )}
                   </div>
-                  <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                  <div className="vacuum-actions">
                     {deleted ? (
                       <button
                         onClick={() => handleRestore(entry.date)}
                         title="Restore"
-                        style={{ padding: 6, color: 'var(--accent-green)' }}
+                        aria-label="Restore"
                       >
                         <RestoreIcon />
                       </button>
@@ -160,7 +153,7 @@ export function SettingsSidebar({ onClose }: Props) {
                         <button
                           onClick={() => handleDelete(entry.date)}
                           title="Remove cleaning"
-                          style={{ padding: 6, color: 'var(--text-muted)' }}
+                          aria-label="Remove cleaning"
                         >
                           <TrashIcon />
                         </button>
@@ -168,7 +161,7 @@ export function SettingsSidebar({ onClose }: Props) {
                           <button
                             onClick={() => handleRestore(entry.date)}
                             title="Restore default"
-                            style={{ padding: 6, color: 'var(--text-muted)' }}
+                            aria-label="Restore default"
                           >
                             <RestoreIcon />
                           </button>
@@ -180,23 +173,18 @@ export function SettingsSidebar({ onClose }: Props) {
               )
             })}
           </div>
-          <button
-            onClick={handleWashAndGoto}
-            disabled={sending}
-            style={{
-              marginTop: 16,
-              width: '100%',
-              padding: '12px 16px',
-              background: 'var(--bg-active)',
-              color: 'var(--text-on-dark)',
-              borderRadius: 8,
-              fontSize: 14,
-              fontWeight: 500,
-              opacity: sending ? 0.6 : 1,
-            }}
-          >
-            {sending ? 'Sending…' : 'Prepare for upstairs'}
-          </button>
+          </section>
+          <div style={{ padding: '4px 16px 0' }}>
+            <button
+              className="big-btn"
+              onClick={handleWashAndGoto}
+              disabled={sending}
+              style={{ opacity: sending ? 0.6 : 1 }}
+            >
+              <VacuumIcon />
+              {sending ? 'Sending…' : 'Prepare for upstairs'}
+            </button>
+          </div>
         </div>
       </div>
     </>
@@ -205,18 +193,16 @@ export function SettingsSidebar({ onClose }: Props) {
 
 function TrashIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-      <path d="M3 4h10M6 4V3a1 1 0 011-1h2a1 1 0 011 1v1M5 4v8a1 1 0 001 1h4a1 1 0 001-1V4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13" />
     </svg>
   )
 }
 
 function RestoreIcon() {
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-      <path d="M2 7c1-3.5 4.5-5 7.5-3.5M14 9c-1 3.5-4.5 5-7.5 3.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-      <path d="M10 2l-.5 3.5L13 4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M6 14l.5-3.5L3 12" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4" />
     </svg>
   )
 }

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { api, CalendarEvent, Meal, SensorReading, ShoppingItem, SpendingMonth, Task, isTaskDue, toISOWeek, todayISO, dateISO, greeting } from '../api/client'
 import { SettingsSidebar } from '../components/SettingsSidebar'
 import { TaskRow, useTaskCompletion } from '../components/TaskRow'
+import { PageHeader, ShiftBanner, VacuumIcon } from '../components/ui'
 
 // Enough of the board to act on at a glance; the rest is one tap away.
 const BOARD_LIMIT = 3
@@ -91,174 +92,86 @@ export default function Home() {
     weekday: 'long', day: 'numeric', month: 'long',
   })
 
+  const tiles = [
+    { date: today, label: 'Today', meal: todayMeal, shift: undefined as CalendarEvent | undefined, isToday: true },
+    ...upcoming.slice(0, 2).map((u, i) => ({
+      date: u.date,
+      label: i === 0 ? 'Tomorrow' : new Date(u.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long' }),
+      meal: u.meal,
+      shift: u.shift,
+      isToday: false,
+    })),
+  ]
+
   return (
     <div>
-      {/* Header */}
-      <div className="page-header">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-          <div>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{todayFormatted}</p>
-            <p style={{ fontSize: 22, fontWeight: 500, marginTop: 4 }}>{greeting()}</p>
-          </div>
-          <button onClick={() => setShowSettings(true)} style={{ display: 'flex', alignItems: 'center', gap: 5, padding: 4, color: '#A89880' }}>
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-              <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.5" />
-              <circle cx="10" cy="10" r="2" stroke="currentColor" strokeWidth="1.5" />
-              <circle cx="10" cy="5.5" r="0.75" fill="currentColor" />
-              <path d="M6 16h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
-            <span style={{ fontSize: 12, fontWeight: 500 }}>Larry</span>
-          </button>
-        </div>
-      </div>
+      <PageHeader title={greeting()} subtitle={todayFormatted}>
+        <button className="soft-btn" aria-label="Larry's schedule" onClick={() => setShowSettings(true)}>
+          <VacuumIcon />
+          <span>Larry</span>
+        </button>
+      </PageHeader>
 
       {showSettings && <SettingsSidebar onClose={() => setShowSettings(false)} />}
 
-      <div style={{ padding: '16px 20px' }}>
+      <div className="feed">
 
-        {/* Shift card */}
-        {todayShift && (
-          <div style={{ background: '#FFF8F0', border: '0.5px solid #F0E0CC', borderRadius: 12, padding: '14px 16px', marginBottom: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-              <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-secondary)' }}>Margaux's shift</span>
-            </div>
-            <p style={{ fontSize: 15, fontWeight: 500 }}>{todayShift.title}</p>
+        {/* Today's shift and the dinners coming up */}
+        <div className="panel" style={{ padding: '16px 16px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {todayShift && <ShiftBanner who="Margaux" title={todayShift.title} />}
+          <div className="meal-tiles">
+            {tiles.map(t => {
+              const name = t.meal ? (t.meal.recipe_name ?? t.meal.custom_name) : null
+              return (
+                <div key={t.date} className={`meal-tile${t.isToday ? ' today' : ''}`} onClick={() => navigate('/meals')}>
+                  <b>{t.label}</b>
+                  {name
+                    ? <p>{name}</p>
+                    : t.isToday
+                      ? <p style={{ color: 'var(--accent)' }}>+ Plan dinner</p>
+                      : <p className="muted">No plan</p>}
+                  {t.shift && <small>{t.shift.title || 'Shift'}</small>}
+                </div>
+              )
+            })}
           </div>
-        )}
-
-        {/* Today's dinner */}
-        <div style={{ marginBottom: 20 }}>
-          <p className="section-label">Dinner tonight</p>
-          {todayMeal ? (
-            <div className="card" style={{ cursor: 'pointer' }} onClick={() => navigate('/meals')}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <p style={{ fontSize: 15, fontWeight: 500 }}>
-                  {todayMeal.recipe_name ?? todayMeal.custom_name}
-                </p>
-                <ChevronRight />
-              </div>
-            </div>
-          ) : (
-            <div className="card-dashed" onClick={() => navigate('/meals')}>
-              + Plan dinner
-            </div>
-          )}
         </div>
 
         {/* Shopping preview */}
         {shopping.length > 0 && (
-          <div style={{ marginBottom: 20 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <p className="section-label" style={{ margin: 0 }}>Still to buy</p>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{shopping.length} items</span>
+          <section className="panel">
+            <div className="panel-h">
+              <h2>Shopping list <span className="meta" style={{ fontWeight: 400 }}>· {shopping.length}</span></h2>
+              <span className="see-link" onClick={() => navigate('/shopping')}>See all</span>
             </div>
-            <div className="card" style={{ cursor: 'pointer' }} onClick={() => navigate('/shopping')}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {shoppingPreview.map(item => (
-                  <span
-                    key={item.id}
-                    style={{ fontSize: 12, background: 'var(--bg-page)', color: 'var(--text-primary)', padding: '4px 10px', borderRadius: 20, border: '0.5px solid var(--border)' }}
-                  >
-                    {item.name}
-                  </span>
-                ))}
-                {shoppingExtra > 0 && (
-                  <span style={{ fontSize: 12, color: 'var(--text-muted)', padding: '4px 10px' }}>+{shoppingExtra} more</span>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Coming up */}
-        <div style={{ marginBottom: 20 }}>
-          <p className="section-label">Coming up</p>
-          <div style={{ display: 'flex', gap: 8 }}>
-            {upcoming.map(({ date, meal, shift, day }) => (
-              <div
-                key={date}
-                className="card"
-                style={{ flex: 1, textAlign: 'center', cursor: 'pointer', marginBottom: 0 }}
-                onClick={() => navigate('/meals')}
-              >
-                <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>{day}</p>
-                <p style={{ fontSize: 14, fontWeight: meal ? 500 : 400, color: meal ? 'var(--text-primary)' : 'var(--text-muted)', margin: '2px 0' }}>
-                  {meal ? (meal.recipe_name ?? meal.custom_name) : 'No plan'}
-                </p>
-                {shift && <p style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>{shift.title || 'Shift'}</p>}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Room climate */}
-        {sensors.length > 0 && (
-          <div style={{ marginBottom: 20 }}>
-            <p className="section-label">Rooms</p>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {sensors.map(sensor => (
-                <div
-                  key={sensor.mac}
-                  className="card"
-                  style={{ flex: 1, textAlign: 'center', cursor: 'pointer', marginBottom: 0, padding: '10px 8px' }}
-                  onClick={() => navigate('/rooms')}
-                >
-                  <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>{sensor.room}</p>
-                  <p style={{
-                    fontSize: 18,
-                    fontWeight: 500,
-                    margin: '2px 0',
-                    color: sensor.stale ? 'var(--text-muted)' : 'var(--text-primary)',
-                  }}>
-                    {sensor.temperature !== null ? `${sensor.temperature.toFixed(1)}°` : '–'}
-                  </p>
-                  <p style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                    {sensor.humidity !== null ? `${Math.round(sensor.humidity)}%` : '–'}
-                  </p>
-                  {sensor.battery != null && sensor.battery < 5 && (
-                    <p style={{ fontSize: 10, color: 'var(--accent-red)', marginTop: 2 }}>
-                      battery {sensor.battery}%
-                    </p>
+            <div className="list-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/shopping')}>
+              {shoppingPreview.map(item => (
+                <div key={item.id} className="list-row">
+                  <span style={{ flex: 1, minWidth: 0 }}>{item.name}</span>
+                  {item.quantity != null && (
+                    <span className="row-qty">{item.quantity}{item.unit ? ` ${item.unit}` : ''}</span>
                   )}
                 </div>
               ))}
+              {shoppingExtra > 0 && (
+                <div className="list-row" style={{ fontSize: 13, color: 'var(--text-muted)' }}>+{shoppingExtra} more</div>
+              )}
             </div>
-          </div>
-        )}
-
-        {/* Grocery spending, once any receipts have come in */}
-        {spending.length > 0 && (
-          <div style={{ marginBottom: 20 }}>
-            <p className="section-label">Groceries</p>
-            <div className="card" style={{ cursor: 'pointer' }} onClick={() => navigate('/spending')}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <p style={{ fontSize: 15 }}>
-                  <span style={{ fontWeight: 500 }}>
-                    {new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(monthSpend / 100)}
-                  </span>
-                  <span style={{ color: 'var(--text-secondary)' }}> in {monthName}</span>
-                </p>
-                <ChevronRight />
-              </div>
-            </div>
-          </div>
+          </section>
         )}
 
         {/* Task board */}
-        <div>
-          <div
-            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, cursor: 'pointer' }}
-            onClick={() => navigate('/tasks')}
-          >
-            <p className="section-label" style={{ margin: 0 }}>Tasks</p>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--text-muted)' }}>
-              {dueTasks.length > 0 ? `${dueTasks.length} to do` : 'Nothing to do'}
-              <ChevronRight />
-            </span>
+        <section className="panel">
+          <div className="panel-h">
+            <h2>Tasks {dueTasks.length > 0 && <span className="meta" style={{ fontWeight: 400 }}>· {dueTasks.length} to do</span>}</h2>
+            <span className="see-link" onClick={() => navigate('/tasks')}>See all</span>
           </div>
           {taskPreview.length === 0 ? (
-            <div className="card-dashed" onClick={() => navigate('/tasks')}>
-              + Add a task
+            <div className="list-card">
+              <div className="list-row" style={{ cursor: 'pointer' }} onClick={() => navigate('/tasks')}>
+                <span style={{ flex: 1, color: 'var(--text-faint)' }}>Nothing to do</span>
+                <span className="see-link">+ Add a task</span>
+              </div>
             </div>
           ) : (
             <div className="list-card">
@@ -275,7 +188,7 @@ export default function Home() {
               {taskExtra > 0 && (
                 <div
                   className="list-row"
-                  style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text-muted)' }}
+                  style={{ cursor: 'pointer', fontSize: 13, color: 'var(--text-muted)' }}
                   onClick={() => navigate('/tasks')}
                 >
                   +{taskExtra} more
@@ -283,19 +196,58 @@ export default function Home() {
               )}
             </div>
           )}
-        </div>
+        </section>
+
+        {/* Room climate */}
+        {sensors.length > 0 && (
+          <section className="panel">
+            <div className="panel-h">
+              <h2>Rooms</h2>
+              <span className="see-link" onClick={() => navigate('/rooms')}>History</span>
+            </div>
+            <div className="room-tiles">
+              {sensors.map(sensor => (
+                <div key={sensor.mac} className="room-tile" onClick={() => navigate('/rooms')}>
+                  <span className="n">{sensor.room}</span>
+                  <span className="temp" style={{ color: sensor.stale ? 'var(--text-faint)' : undefined }}>
+                    {sensor.temperature !== null ? `${sensor.temperature.toFixed(1)}°` : '–'}
+                  </span>
+                  <span className="facts">
+                    <span>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z" />
+                      </svg>
+                      {sensor.humidity !== null ? `${Math.round(sensor.humidity)}%` : '–'}
+                    </span>
+                    {sensor.battery != null && sensor.battery < 5 && (
+                      <span style={{ color: 'var(--accent-red)' }}>battery {sensor.battery}%</span>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Grocery spending, once any receipts have come in */}
+        {spending.length > 0 && (
+          <section className="panel panel-clickable" onClick={() => navigate('/spending')}>
+            <div className="panel-h">
+              <h2>Groceries</h2>
+              <span className="see-link">See all</span>
+            </div>
+            <div className="panel-body">
+              <span style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.01em' }}>
+                {new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(monthSpend / 100)}
+              </span>
+              <span className="meta"> in {monthName}</span>
+            </div>
+          </section>
+        )}
 
       </div>
 
       {toastNode}
     </div>
-  )
-}
-
-function ChevronRight() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-      <path d="M6 12l4-4-4-4" stroke="var(--text-muted)" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
   )
 }

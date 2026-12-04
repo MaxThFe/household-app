@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { api, isTaskDue, RecurUnit, Task } from '../api/client'
 import { Modal } from '../components/Modal'
 import { TaskRow, useTaskCompletion } from '../components/TaskRow'
+import { PageHeader, PlusIcon } from '../components/ui'
 
 // The repeat presets, in the order they are offered. "Custom" is the escape
 // hatch for everything else — every 3 days, every 2 weeks, every 6 months.
@@ -51,7 +51,7 @@ function RepeatPicker({ value, onChange }: { value: Repeat; onChange: (r: Repeat
 
       {custom && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
-          <span style={{ fontSize: 14, color: 'var(--text-secondary)' }}>Every</span>
+          <span style={{ fontSize: 15, color: 'var(--text-secondary)' }}>Every</span>
           <input
             className="form-input"
             type="number"
@@ -160,7 +160,6 @@ function TaskModal({ task, onClose, onSaved }: TaskModalProps) {
 
 // --- Main tasks page ---
 export default function Tasks() {
-  const navigate = useNavigate()
   const [tasks, setTasks] = useState<Task[]>([])
   const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
@@ -182,42 +181,21 @@ export default function Tasks() {
 
   return (
     <div>
-      <div className="page-header">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button
-              onClick={() => navigate('/')}
-              style={{ display: 'flex', padding: 4, marginLeft: -4, color: 'var(--text-secondary)' }}
-            >
-              <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-                <path d="M12 4l-6 6 6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-            <div>
-              <p style={{ fontSize: 22, fontWeight: 500 }}>Tasks</p>
-              <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>
-                {due.length} to do
-              </p>
-            </div>
-          </div>
-          <button className="add-btn" title="Add task" onClick={() => setShowAdd(true)}>
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-              <path d="M9 3v12M3 9h12" stroke="var(--text-on-dark)" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
-      </div>
+      <PageHeader title="Tasks" subtitle={`${due.length} to do`} back="/">
+        <button className="add-btn" aria-label="Add task" title="Add task" onClick={() => setShowAdd(true)}>
+          <PlusIcon />
+        </button>
+      </PageHeader>
 
-      <div style={{ padding: '16px 20px' }}>
+      <div className="feed">
         {loading ? (
           <div className="loading">Loading…</div>
         ) : due.length === 0 ? (
           <div className="empty-state">
-            <p style={{ fontSize: 32, marginBottom: 12 }}>🧹</p>
             <p>Nothing to do — add a task with +</p>
           </div>
         ) : (
-          <div className="list-card">
+          <div className="list-card" style={{ paddingTop: 4, paddingBottom: 4 }}>
             {due.map(task => (
               <TaskRow
                 key={task.id}

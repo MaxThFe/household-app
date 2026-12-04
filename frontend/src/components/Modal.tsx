@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { CloseIcon } from './ui'
 
 interface ModalProps {
   title: string
@@ -18,8 +19,8 @@ export function Modal({ title, onClose, children, footer }: ModalProps) {
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-sheet" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
-          <span style={{ fontSize: 17, fontWeight: 500 }}>{title}</span>
-          <button onClick={onClose} style={{ fontSize: 20, color: 'var(--text-muted)', lineHeight: 1 }}>×</button>
+          <span className="modal-title">{title}</span>
+          <button className="close-btn" aria-label="Close" onClick={onClose}><CloseIcon /></button>
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-footer">{footer}</div>}

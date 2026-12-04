@@ -1,12 +1,14 @@
-import { Fragment, useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { api, CalendarEvent, toISOWeek, offsetWeek, getMondayFromWeek, formatDateRange, todayISO, dateISO } from '../api/client'
 import { useAuth } from '../App'
 import { Modal } from '../components/Modal'
+import { ChevronLeftIcon, ChevronRightIcon, PageHeader, PlusIcon, ShiftChip } from '../components/ui'
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
-function EventRow({ event, dark, onClick }: { event: CalendarEvent; dark?: boolean; onClick?: () => void }) {
+function EventRow({ event, onClick }: { event: CalendarEvent; onClick?: () => void }) {
   const isManual = event.source === 'manual'
+  if (event.source === 'ics') return <ShiftChip title={event.title} />
   return (
     <div
       className="calendar-event-row"
@@ -14,31 +16,15 @@ function EventRow({ event, dark, onClick }: { event: CalendarEvent; dark?: boole
       style={isManual && onClick ? { cursor: 'pointer' } : undefined}
     >
       <div className="shift-dot-sm" style={{ background: event.color }} />
-      <p style={{ fontSize: 13, color: dark ? 'var(--text-on-dark)' : 'var(--text-primary)' }}>
+      <span>
         {event.title}
-        {event.source !== 'ics' && event.start_time && (
-          <span style={{ color: dark ? 'var(--text-on-dark-muted)' : 'var(--text-muted)' }}>
+        {event.start_time && (
+          <span className="time">
             {' '}{event.start_time}{event.end_time ? ` – ${event.end_time}` : ''}
           </span>
         )}
-      </p>
+      </span>
     </div>
-  )
-}
-
-// The shift leads the day; a thin line sets it apart from the rest.
-function DayEvents({ events, dark, onEdit }: { events: CalendarEvent[]; dark?: boolean; onEdit: (e: CalendarEvent) => void }) {
-  return (
-    <>
-      {events.map((e, i) => (
-        <Fragment key={e.id}>
-          {i > 0 && events[i - 1].source === 'ics' && e.source !== 'ics' && (
-            <div style={{ height: 1, margin: '2px 0', background: dark ? 'rgba(245, 237, 228, 0.2)' : 'var(--border)' }} />
-          )}
-          <EventRow event={e} dark={dark} onClick={() => onEdit(e)} />
-        </Fragment>
-      ))}
-    </>
   )
 }
 
@@ -181,93 +167,40 @@ export default function CalendarPage() {
 
   return (
     <div>
-      {/* Header */}
-      <div className="page-header">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <p style={{ fontSize: 22, fontWeight: 500 }}>Calendar</p>
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
-              {formatDateRange(monday)}
-            </p>
-          </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            {!isCurrentWeek && (
-              <button className="pill pill-inactive" onClick={() => setWeek(currentWeek)}>Today</button>
-            )}
-            <button className="nav-btn" onClick={() => setWeek(w => offsetWeek(w, -1))}>
-              <ChevronLeft />
-            </button>
-            <button className="nav-btn" onClick={() => setWeek(w => offsetWeek(w, 1))}>
-              <ChevronRight />
-            </button>
-          </div>
-        </div>
-      </div>
+      <PageHeader title="Calendar" subtitle={formatDateRange(monday)}>
+        {!isCurrentWeek && (
+          <button className="pill" style={{ padding: '5px 12px', fontSize: 13 }} onClick={() => setWeek(currentWeek)}>Today</button>
+        )}
+        <button className="nav-btn" aria-label="Previous week" onClick={() => setWeek(w => offsetWeek(w, -1))}>
+          <ChevronLeftIcon />
+        </button>
+        <button className="nav-btn" aria-label="Next week" onClick={() => setWeek(w => offsetWeek(w, 1))}>
+          <ChevronRightIcon />
+        </button>
+        <button className="add-btn" aria-label="Add event" onClick={() => { setAddDate(undefined); setShowAddModal(true) }}>
+          <PlusIcon />
+        </button>
+      </PageHeader>
 
-      <div style={{ padding: '12px 20px' }}>
-        {days.map(({ date, day, dateNum, isToday, events: dayEvents }) => {
-          if (isToday) {
-            return (
-              <div key={date} className="card-today" style={{ marginBottom: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                  <div style={{ minWidth: 36 }}>
-                    <p style={{ fontSize: 11, color: 'var(--text-on-dark-muted)' }}>{day}</p>
-                    <p style={{ fontSize: 15, fontWeight: 500, color: 'var(--text-on-dark)' }}>{dateNum}</p>
-                  </div>
-                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    {dayEvents.length > 0 ? (
-                      <DayEvents events={dayEvents} dark onEdit={setEditingEvent} />
-                    ) : (
-                      <p style={{ fontSize: 13, color: 'var(--text-on-dark-muted)', fontStyle: 'italic' }}>No events</p>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )
-          }
-
-          return (
-            <div key={date} className="card">
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
-                <div style={{ minWidth: 36 }}>
-                  <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>{day}</p>
-                  <p style={{ fontSize: 15, fontWeight: 500 }}>{dateNum}</p>
-                </div>
-                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  {dayEvents.length > 0 ? (
-                    <DayEvents events={dayEvents} onEdit={setEditingEvent} />
-                  ) : (
-                    <p style={{ fontSize: 13, color: 'var(--text-muted)', fontStyle: 'italic' }}>No events</p>
-                  )}
-                </div>
+      <div className="feed">
+        <div className="week-list">
+          {days.map(({ date, day, dateNum, isToday, events: dayEvents }) => (
+            <div key={date} className={`wd${isToday ? ' today' : ''}`}>
+              <div className="wd-date"><small>{day}</small><b>{dateNum}</b></div>
+              <div className="wd-events">
+                {dayEvents.length > 0
+                  ? dayEvents.map(e => <EventRow key={e.id} event={e} onClick={() => setEditingEvent(e)} />)
+                  : <span className="wd-none">Nothing planned</span>}
               </div>
             </div>
-          )
-        })}
-
-        {/* Add event */}
-        <div
-          className="card-dashed"
-          onClick={() => { setAddDate(undefined); setShowAddModal(true) }}
-          style={{ marginTop: 4 }}
-        >
-          + Add event
+          ))}
         </div>
 
         {/* Legend */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginTop: 14 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#D85A30' }} />
-            <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Shifts</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#2F8F8A' }} />
-            <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{user2Name}</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#534AB7' }} />
-            <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{config?.user1_name ?? 'Max'}</span>
-          </div>
+        <div className="legend">
+          <span><i style={{ background: 'var(--bg-active)' }} />Shifts</span>
+          <span><i style={{ background: '#2F8F8A' }} />{user2Name}</span>
+          <span><i style={{ background: '#534AB7' }} />{config?.user1_name ?? 'Max'}</span>
         </div>
       </div>
 
@@ -291,18 +224,3 @@ export default function CalendarPage() {
 }
 
 
-function ChevronLeft() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-      <path d="M9 2L5 7l4 5" stroke="#6B5D4D" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function ChevronRight() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-      <path d="M5 2l4 5-4 5" stroke="#6B5D4D" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  )
-}

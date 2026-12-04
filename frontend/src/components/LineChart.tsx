@@ -86,7 +86,7 @@ export default function LineChart({ series, unit, start, end, gapSeconds, decima
 
   if (!scale) {
     return (
-      <div className="card-dashed" style={{ padding: 24, textAlign: 'center', fontSize: 13 }}>
+      <div className="card-dashed" style={{ padding: 24, fontSize: 13, color: 'var(--text-faint)', fontWeight: 400, cursor: 'default', marginBottom: 0 }}>
         No readings in this range
       </div>
     )
@@ -142,7 +142,7 @@ export default function LineChart({ series, unit, start, end, gapSeconds, decima
           <g key={v}>
             <line
               x1={PAD.left} x2={W - PAD.right} y1={scale.y(v)} y2={scale.y(v)}
-              stroke="var(--border)" strokeWidth={1}
+              stroke="var(--divider)" strokeWidth={1}
             />
             <text
               x={PAD.left - 8} y={scale.y(v) + 4} textAnchor="end"

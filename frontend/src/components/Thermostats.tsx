@@ -23,12 +23,12 @@ export function Thermostats() {
   if (thermostats.length === 0) return null
 
   return (
-    <div style={{ marginBottom: 20 }}>
-      <p className="section-label">Heating</p>
+    <section className="panel">
+      <div className="panel-h"><h2>Heating</h2></div>
       <div className="list-card">
         {thermostats.map(t => <ThermostatRow key={t.mac} thermostat={t} onSent={load} />)}
       </div>
-    </div>
+    </section>
   )
 }
 
@@ -75,10 +75,10 @@ function ThermostatRow({ thermostat: t, onSent }: { thermostat: ThermostatState;
   const disabled = sending || target === null
 
   return (
-    <div className="list-row" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+    <div className="list-row" style={{ padding: '12px 0' }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <p style={{ fontSize: 14, fontWeight: 500 }}>{t.room}</p>
-        <p style={{ fontSize: 11, color: error ? 'var(--accent-red)' : 'var(--text-muted)', marginTop: 2 }}>
+        <p style={{ fontSize: 15, fontWeight: 500 }}>{t.room}</p>
+        <p className="row-sub" style={{ color: error ? 'var(--accent-red)' : undefined }}>
           {error
             ?? (sending ? 'Setting…'
               : !t.reachable ? 'Valve out of reach'
@@ -88,17 +88,13 @@ function ThermostatRow({ thermostat: t, onSent }: { thermostat: ThermostatState;
           {t.battery != null && t.battery < 10 && ` · battery ${t.battery}%`}
         </p>
       </div>
-      <StepButton label="Lower" disabled={disabled} onClick={() => nudge(-STEP)}>−</StepButton>
-      <p style={{
-        width: 52,
-        textAlign: 'center',
-        fontSize: 18,
-        fontWeight: 500,
-        color: t.stale || draft !== null ? 'var(--text-muted)' : 'var(--text-primary)',
-      }}>
-        {target !== null ? `${target.toFixed(1)}°` : '–'}
-      </p>
-      <StepButton label="Raise" disabled={disabled} onClick={() => nudge(STEP)}>+</StepButton>
+      <div className="stepper">
+        <StepButton label="Lower" disabled={disabled} onClick={() => nudge(-STEP)}>−</StepButton>
+        <b style={{ color: t.stale || draft !== null ? 'var(--text-muted)' : 'var(--text-primary)' }}>
+          {target !== null ? `${target.toFixed(1)}°` : '–'}
+        </b>
+        <StepButton label="Raise" disabled={disabled} onClick={() => nudge(STEP)}>+</StepButton>
+      </div>
     </div>
   )
 }
@@ -114,16 +110,6 @@ function StepButton({ label, disabled, onClick, children }: {
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      style={{
-        width: 32,
-        height: 32,
-        borderRadius: '50%',
-        background: 'var(--bg-inactive)',
-        color: 'var(--text-primary)',
-        fontSize: 18,
-        lineHeight: 1,
-        opacity: disabled ? 0.4 : 1,
-      }}
     >
       {children}
     </button>

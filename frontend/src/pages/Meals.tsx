@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { api, Meal, Recipe, toISOWeek, offsetWeek, getMondayFromWeek, formatDateRange, todayISO, dateISO } from '../api/client'
 import { Modal } from '../components/Modal'
+import { ChevronLeftIcon, ChevronRightIcon, PageHeader, SearchIcon } from '../components/ui'
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -101,7 +102,7 @@ function MealModal({ entry, onClose, onSaved }: MealModalProps) {
           </>
         }
       >
-        <p style={{ fontSize: 18, fontWeight: 500, marginBottom: 4 }}>
+        <p style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.01em', marginBottom: 4 }}>
           {meal.recipe_name ?? meal.custom_name}
         </p>
       </Modal>
@@ -154,10 +155,7 @@ function MealModal({ entry, onClose, onSaved }: MealModalProps) {
         <>
           {/* Recipe search */}
           <div className="search-input" style={{ marginTop: 0, marginBottom: 12 }}>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-              <circle cx="7" cy="7" r="4.5" stroke="var(--text-secondary)" strokeWidth="1.3" />
-              <path d="M10.5 10.5L14 14" stroke="var(--text-secondary)" strokeWidth="1.3" strokeLinecap="round" />
-            </svg>
+            <SearchIcon />
             <input
               placeholder="Search recipes…"
               value={search}
@@ -176,8 +174,8 @@ function MealModal({ entry, onClose, onSaved }: MealModalProps) {
                   style={{ cursor: 'pointer' }}
                   onClick={() => handleSelectRecipe(r)}
                 >
-                  <p style={{ fontWeight: 500 }}>{r.name}</p>
-                  <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                  <p style={{ fontSize: 16, fontWeight: 600 }}>{r.name}</p>
+                  <p style={{ fontSize: 13, color: '#777', marginTop: 3 }}>
                     {r.ingredients.map(i => i.name).join(', ')}
                   </p>
                 </div>
@@ -194,9 +192,9 @@ function MealModal({ entry, onClose, onSaved }: MealModalProps) {
           {selectedRecipe && (
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <p style={{ fontWeight: 500 }}>{selectedRecipe.name}</p>
+                <p style={{ fontSize: 16, fontWeight: 600 }}>{selectedRecipe.name}</p>
                 <button
-                  style={{ fontSize: 12, color: 'var(--text-secondary)', textDecoration: 'underline' }}
+                  className="see-link"
                   onClick={() => setSelectedRecipe(null)}
                 >
                   Change
@@ -209,13 +207,13 @@ function MealModal({ entry, onClose, onSaved }: MealModalProps) {
                 <label key={ing.id} className="ingredient-row" style={{ cursor: 'pointer' }}>
                   <input
                     type="checkbox"
-                    className="shopping-checkbox"
+                    className="checkbox"
                     checked={checkedIds.has(ing.id)}
                     onChange={() => toggleIngredient(ing.id)}
                   />
-                  <span style={{ flex: 1, fontSize: 14 }}>{ing.name}</span>
+                  <span style={{ flex: 1, fontSize: 15 }}>{ing.name}</span>
                   {ing.quantity && (
-                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    <span className="row-qty">
                       {ing.quantity} {ing.unit}
                     </span>
                   )}
@@ -264,99 +262,49 @@ export default function Meals() {
 
   return (
     <div>
-      {/* Header */}
-      <div className="page-header">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            {isCurrentWeek
-              ? <p style={{ fontSize: 22, fontWeight: 500 }}>This week</p>
-              : <p style={{ fontSize: 22, fontWeight: 500 }}>{formatDateRange(monday)}</p>
-            }
-            {isCurrentWeek && (
-              <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>{formatDateRange(monday)}</p>
-            )}
-          </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            {!isCurrentWeek && (
-              <button className="pill pill-inactive" onClick={() => setWeek(currentWeek)}>Today</button>
-            )}
-            <button className="nav-btn" onClick={() => setWeek(w => offsetWeek(w, -1))}>
-              <ChevronLeft />
-            </button>
-            <button className="nav-btn" onClick={() => setWeek(w => offsetWeek(w, 1))}>
-              <ChevronRight />
-            </button>
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        title={isCurrentWeek ? 'This week' : formatDateRange(monday)}
+        subtitle={isCurrentWeek ? formatDateRange(monday) : undefined}
+      >
+        {!isCurrentWeek && (
+          <button className="pill" style={{ padding: '5px 12px', fontSize: 13 }} onClick={() => setWeek(currentWeek)}>Today</button>
+        )}
+        <button className="nav-btn" aria-label="Previous week" onClick={() => setWeek(w => offsetWeek(w, -1))}>
+          <ChevronLeftIcon />
+        </button>
+        <button className="nav-btn" aria-label="Next week" onClick={() => setWeek(w => offsetWeek(w, 1))}>
+          <ChevronRightIcon />
+        </button>
+      </PageHeader>
 
-      <div style={{ padding: '12px 20px' }}>
+      <div className="feed">
         {loading ? (
           <div className="loading">Loading…</div>
         ) : (
-          days.map(entry => {
-            const { day, dateNum, meal, isToday } = entry
-            const mealLabel = meal?.recipe_name ?? meal?.custom_name
-
-            if (isToday) {
+          <div className="week-list">
+            {days.map(entry => {
+              const { day, dateNum, meal, isToday } = entry
+              const mealLabel = meal?.recipe_name ?? meal?.custom_name
+              const isCustom = !!meal && !meal.recipe_id && !!meal.custom_name
               return (
-                <div key={entry.date} className="card-today" style={{ cursor: 'pointer' }} onClick={() => setSelectedEntry(entry)}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <div style={{ minWidth: 36 }}>
-                        <p style={{ fontSize: 11, color: 'var(--text-on-dark-muted)' }}>{day}</p>
-                        <p style={{ fontSize: 15, fontWeight: 500, color: 'var(--text-on-dark)' }}>{dateNum}</p>
-                      </div>
-                      <div>
-                        <p style={{ fontSize: 14, fontWeight: 500, color: 'var(--text-on-dark)' }}>
-                          {mealLabel ?? '+ Plan dinner'}
-                        </p>
-                        <p style={{ fontSize: 11, color: 'var(--text-on-dark-muted)', marginTop: 1 }}>today</p>
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <ChevronRight light />
-                    </div>
-                  </div>
+                <div
+                  key={entry.date}
+                  className={`wd clickable${isToday ? ' today' : ''}`}
+                  onClick={() => setSelectedEntry(entry)}
+                >
+                  <div className="wd-date"><small>{day}</small><b>{dateNum}</b></div>
+                  {meal ? (
+                    <>
+                      <span className={`wd-meal${isCustom ? ' custom' : ''}`}>{mealLabel}</span>
+                      <span className="wd-chev"><ChevronRightIcon size={16} /></span>
+                    </>
+                  ) : (
+                    <span className="wd-meal plan">+ Plan dinner</span>
+                  )}
                 </div>
               )
-            }
-
-            if (!meal) {
-              return (
-                <div key={entry.date} className="card-dashed" style={{ textAlign: 'left', padding: '12px 16px' }} onClick={() => setSelectedEntry(entry)}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div style={{ minWidth: 36 }}>
-                      <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>{day}</p>
-                      <p style={{ fontSize: 15, fontWeight: 500, color: 'var(--text-muted)' }}>{dateNum}</p>
-                    </div>
-                    <p style={{ fontSize: 14, color: 'var(--text-muted)' }}>+ Plan dinner</p>
-                  </div>
-                </div>
-              )
-            }
-
-            const isCustom = !meal.recipe_id && !!meal.custom_name
-
-            return (
-              <div key={entry.date} className="card" style={{ cursor: 'pointer' }} onClick={() => setSelectedEntry(entry)}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div style={{ minWidth: 36 }}>
-                      <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>{day}</p>
-                      <p style={{ fontSize: 15, fontWeight: 500 }}>{dateNum}</p>
-                    </div>
-                    <p style={{ fontSize: 14, fontWeight: isCustom ? 400 : 500, fontStyle: isCustom ? 'italic' : 'normal', color: isCustom ? 'var(--text-muted)' : 'var(--text-primary)' }}>
-                      {mealLabel}
-                    </p>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <ChevronRight />
-                  </div>
-                </div>
-              </div>
-            )
-          })
+            })}
+          </div>
         )}
       </div>
 
@@ -371,18 +319,3 @@ export default function Meals() {
   )
 }
 
-function ChevronLeft() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-      <path d="M9 2L5 7l4 5" stroke="#6B5D4D" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function ChevronRight({ light }: { light?: boolean }) {
-  return (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-      <path d="M5 2l4 5-4 5" stroke={light ? 'var(--text-on-dark-muted)' : 'var(--text-muted)'} strokeWidth="1.3" strokeLinecap="round" />
-    </svg>
-  )
-}
