@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api, CalendarEvent, Meal, SensorReading, ShoppingItem, SpendingMonth, Task, isTaskDue, toISOWeek, todayISO, dateISO, greeting } from '../api/client'
+import { api, CalendarEvent, Meal, SensorReading, ShoppingItem, SpendingMonth, Task, ThermostatState, isTaskDue, toISOWeek, todayISO, dateISO, greeting } from '../api/client'
 import { SettingsSidebar } from '../components/SettingsSidebar'
 import { TaskRow, useTaskCompletion } from '../components/TaskRow'
 import { PageHeader, ShiftBanner, VacuumIcon } from '../components/ui'
@@ -26,6 +26,7 @@ export default function Home() {
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [shopping, setShopping] = useState<ShoppingItem[]>([])
   const [sensors, setSensors] = useState<SensorReading[]>([])
+  const [thermostats, setThermostats] = useState<ThermostatState[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [spending, setSpending] = useState<SpendingMonth[]>([])
   const [showSettings, setShowSettings] = useState(false)
@@ -58,7 +59,10 @@ export default function Home() {
 
   // Sensor readings go stale quickly, so keep them ticking over on their own.
   useEffect(() => {
-    const load = () => api.sensors.list().then(setSensors).catch(() => {})
+    const load = () => {
+      api.sensors.list().then(setSensors).catch(() => {})
+      api.thermostats.list().then(setThermostats).catch(() => {})
+    }
     load()
     const id = setInterval(load, 60_000)
     return () => clearInterval(id)
@@ -158,6 +162,18 @@ export default function Home() {
                       </svg>
                       {sensor.humidity !== null ? `${Math.round(sensor.humidity)}%` : '–'}
                     </span>
+                    {(() => {
+                      // The heating setpoint, for rooms with a valve.
+                      const target = thermostats.find(t => t.room === sensor.room)?.target_temperature
+                      return target != null && (
+                        <span>
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+                            <path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-3.5 2-5 1 1.5 2 2 2 2s-1-4 1-7z" />
+                          </svg>
+                          {Number.isInteger(target) ? target : target.toFixed(1)}°
+                        </span>
+                      )
+                    })()}
                     {sensor.battery != null && sensor.battery < 5 && (
                       <span style={{ color: 'var(--accent-red)' }}>battery {sensor.battery}%</span>
                     )}
