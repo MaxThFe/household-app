@@ -121,16 +121,3 @@ export function ShiftChip({ title }: { title: string }) {
     </span>
   )
 }
-
-export function ShiftBanner({ who, title }: { who: string; title: string }) {
-  const night = isNight(title)
-  return (
-    <div className="shift-banner">
-      <span className="shift-banner-icon">{night ? <MoonIcon size={16} /> : <SunIcon size={16} />}</span>
-      <div>
-        <b>{who}</b>
-        <span>{title || 'Shift'}</span>
-      </div>
-    </div>
-  )
-}

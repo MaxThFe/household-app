@@ -3,9 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import { api, CalendarEvent, Meal, SensorReading, ShoppingItem, SpendingMonth, Task, ThermostatState, isTaskDue, toISOWeek, todayISO, dateISO, greeting } from '../api/client'
 import { SettingsSidebar } from '../components/SettingsSidebar'
 import { TaskRow, useTaskCompletion } from '../components/TaskRow'
-import { PageHeader, ShiftBanner, VacuumIcon } from '../components/ui'
+import { PageHeader, VacuumIcon } from '../components/ui'
 
-// Enough of the board to act on at a glance; the rest is one tap away.
+// Each Home list shows this many; the rest is behind "See more".
 const BOARD_LIMIT = 3
 
 export default function Home() {
@@ -80,13 +80,11 @@ export default function Home() {
     return { date, meal, shift, day: d.toLocaleDateString('en-GB', { weekday: 'short' }) }
   })
 
-  const shoppingPreview = shopping.slice(0, 4)
-  const shoppingExtra = shopping.length > 4 ? shopping.length - 4 : 0
+  const shoppingPreview = shopping.slice(0, BOARD_LIMIT)
 
   // Recurring chores only surface here once they are wanted again.
   const dueTasks = tasks.filter(t => isTaskDue(t))
   const taskPreview = dueTasks.slice(0, BOARD_LIMIT)
-  const taskExtra = dueTasks.length - taskPreview.length
 
   const thisMonth = today.slice(0, 7)
   const monthSpend = spending.filter(m => m.month === thisMonth).reduce((sum, m) => sum + m.total_cents, 0)
@@ -120,9 +118,8 @@ export default function Home() {
 
       <div className="feed">
 
-        {/* Today's shift and the dinners coming up */}
+        {/* The dinners coming up, with each day's shift */}
         <div className="panel" style={{ padding: '16px 16px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {todayShift && <ShiftBanner who="Margaux" title={todayShift.title} />}
           <div className="meal-tiles">
             {tiles.map(t => {
               const name = t.meal ? (t.meal.recipe_name ?? t.meal.custom_name) : null
@@ -141,12 +138,32 @@ export default function Home() {
           </div>
         </div>
 
+        {/* Shopping preview */}
+        {shopping.length > 0 && (
+          <section className="panel">
+            <div className="panel-h">
+              <h2>Shopping list</h2>
+              <span className="see-link" onClick={() => navigate('/shopping')}>See more</span>
+            </div>
+            <div className="list-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/shopping')}>
+              {shoppingPreview.map(item => (
+                <div key={item.id} className="list-row">
+                  <span style={{ flex: 1, minWidth: 0 }}>{item.name}</span>
+                  {item.quantity != null && (
+                    <span className="row-qty">{item.quantity}{item.unit ? ` ${item.unit}` : ''}</span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Room climate */}
         {sensors.length > 0 && (
           <section className="panel">
             <div className="panel-h">
               <h2>Rooms</h2>
-              <span className="see-link" onClick={() => navigate('/rooms')}>History</span>
+              <span className="see-link" onClick={() => navigate('/rooms')}>See more</span>
             </div>
             <div className="room-tiles" style={{ gridTemplateColumns: `repeat(${sensors.length}, minmax(0, 1fr))` }}>
               {sensors.map(sensor => (
@@ -188,7 +205,7 @@ export default function Home() {
         <section className="panel">
           <div className="panel-h">
             <h2>Tasks</h2>
-            <span className="see-link" onClick={() => navigate('/tasks')}>See all</span>
+            <span className="see-link" onClick={() => navigate('/tasks')}>See more</span>
           </div>
           {taskPreview.length === 0 ? (
             <div className="list-card">
@@ -209,15 +226,6 @@ export default function Home() {
                   onEdit={() => navigate('/tasks')}
                 />
               ))}
-              {taskExtra > 0 && (
-                <div
-                  className="list-row"
-                  style={{ cursor: 'pointer', fontSize: 13, color: 'var(--text-muted)' }}
-                  onClick={() => navigate('/tasks')}
-                >
-                  +{taskExtra} more
-                </div>
-              )}
             </div>
           )}
         </section>
@@ -227,36 +235,13 @@ export default function Home() {
           <section className="panel panel-clickable" onClick={() => navigate('/spending')}>
             <div className="panel-h">
               <h2>Groceries</h2>
-              <span className="see-link">See all</span>
+              <span className="see-link">See more</span>
             </div>
             <div className="panel-body">
               <span style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-0.01em' }}>
                 {new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(monthSpend / 100)}
               </span>
               <span className="meta"> in {monthName}</span>
-            </div>
-          </section>
-        )}
-
-        {/* Shopping preview */}
-        {shopping.length > 0 && (
-          <section className="panel">
-            <div className="panel-h">
-              <h2>Shopping list</h2>
-              <span className="see-link" onClick={() => navigate('/shopping')}>See all</span>
-            </div>
-            <div className="list-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/shopping')}>
-              {shoppingPreview.map(item => (
-                <div key={item.id} className="list-row">
-                  <span style={{ flex: 1, minWidth: 0 }}>{item.name}</span>
-                  {item.quantity != null && (
-                    <span className="row-qty">{item.quantity}{item.unit ? ` ${item.unit}` : ''}</span>
-                  )}
-                </div>
-              ))}
-              {shoppingExtra > 0 && (
-                <div className="list-row" style={{ fontSize: 13, color: 'var(--text-muted)' }}>+{shoppingExtra} more</div>
-              )}
             </div>
           </section>
         )}
