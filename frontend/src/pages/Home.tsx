@@ -93,7 +93,7 @@ export default function Home() {
   })
 
   const tiles = [
-    { date: today, label: 'Today', meal: todayMeal, shift: undefined as CalendarEvent | undefined, isToday: true },
+    { date: today, label: 'Today', meal: todayMeal, shift: todayShift as CalendarEvent | undefined, isToday: true },
     ...upcoming.slice(0, 2).map((u, i) => ({
       date: u.date,
       label: i === 0 ? 'Tomorrow' : new Date(u.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long' }),
@@ -125,37 +125,45 @@ export default function Home() {
               return (
                 <div key={t.date} className={`meal-tile${t.isToday ? ' today' : ''}`} onClick={() => navigate('/meals')}>
                   <b>{t.label}</b>
+                  {t.shift && <small style={{ marginTop: 2 }}>{t.shift.title || 'Shift'}</small>}
                   {name
                     ? <p>{name}</p>
                     : t.isToday
                       ? <p style={{ color: 'var(--accent)' }}>+ Plan dinner</p>
                       : <p className="muted">No plan</p>}
-                  {t.shift && <small>{t.shift.title || 'Shift'}</small>}
                 </div>
               )
             })}
           </div>
         </div>
 
-        {/* Shopping preview */}
-        {shopping.length > 0 && (
+        {/* Room climate */}
+        {sensors.length > 0 && (
           <section className="panel">
             <div className="panel-h">
-              <h2>Shopping list <span className="meta" style={{ fontWeight: 400 }}>· {shopping.length}</span></h2>
-              <span className="see-link" onClick={() => navigate('/shopping')}>See all</span>
+              <h2>Rooms</h2>
+              <span className="see-link" onClick={() => navigate('/rooms')}>History</span>
             </div>
-            <div className="list-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/shopping')}>
-              {shoppingPreview.map(item => (
-                <div key={item.id} className="list-row">
-                  <span style={{ flex: 1, minWidth: 0 }}>{item.name}</span>
-                  {item.quantity != null && (
-                    <span className="row-qty">{item.quantity}{item.unit ? ` ${item.unit}` : ''}</span>
-                  )}
+            <div className="room-tiles" style={{ gridTemplateColumns: `repeat(${sensors.length}, minmax(0, 1fr))` }}>
+              {sensors.map(sensor => (
+                <div key={sensor.mac} className="room-tile" onClick={() => navigate('/rooms')}>
+                  <span className="n">{sensor.room}</span>
+                  <span className="temp" style={{ color: sensor.stale ? 'var(--text-faint)' : undefined }}>
+                    {sensor.temperature !== null ? `${sensor.temperature.toFixed(1)}°` : '–'}
+                  </span>
+                  <span className="facts">
+                    <span>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z" />
+                      </svg>
+                      {sensor.humidity !== null ? `${Math.round(sensor.humidity)}%` : '–'}
+                    </span>
+                    {sensor.battery != null && sensor.battery < 5 && (
+                      <span style={{ color: 'var(--accent-red)' }}>battery {sensor.battery}%</span>
+                    )}
+                  </span>
                 </div>
               ))}
-              {shoppingExtra > 0 && (
-                <div className="list-row" style={{ fontSize: 13, color: 'var(--text-muted)' }}>+{shoppingExtra} more</div>
-              )}
             </div>
           </section>
         )}
@@ -163,7 +171,7 @@ export default function Home() {
         {/* Task board */}
         <section className="panel">
           <div className="panel-h">
-            <h2>Tasks {dueTasks.length > 0 && <span className="meta" style={{ fontWeight: 400 }}>· {dueTasks.length} to do</span>}</h2>
+            <h2>Tasks</h2>
             <span className="see-link" onClick={() => navigate('/tasks')}>See all</span>
           </div>
           {taskPreview.length === 0 ? (
@@ -198,37 +206,6 @@ export default function Home() {
           )}
         </section>
 
-        {/* Room climate */}
-        {sensors.length > 0 && (
-          <section className="panel">
-            <div className="panel-h">
-              <h2>Rooms</h2>
-              <span className="see-link" onClick={() => navigate('/rooms')}>History</span>
-            </div>
-            <div className="room-tiles">
-              {sensors.map(sensor => (
-                <div key={sensor.mac} className="room-tile" onClick={() => navigate('/rooms')}>
-                  <span className="n">{sensor.room}</span>
-                  <span className="temp" style={{ color: sensor.stale ? 'var(--text-faint)' : undefined }}>
-                    {sensor.temperature !== null ? `${sensor.temperature.toFixed(1)}°` : '–'}
-                  </span>
-                  <span className="facts">
-                    <span>
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z" />
-                      </svg>
-                      {sensor.humidity !== null ? `${Math.round(sensor.humidity)}%` : '–'}
-                    </span>
-                    {sensor.battery != null && sensor.battery < 5 && (
-                      <span style={{ color: 'var(--accent-red)' }}>battery {sensor.battery}%</span>
-                    )}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
         {/* Grocery spending, once any receipts have come in */}
         {spending.length > 0 && (
           <section className="panel panel-clickable" onClick={() => navigate('/spending')}>
@@ -241,6 +218,29 @@ export default function Home() {
                 {new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR' }).format(monthSpend / 100)}
               </span>
               <span className="meta"> in {monthName}</span>
+            </div>
+          </section>
+        )}
+
+        {/* Shopping preview */}
+        {shopping.length > 0 && (
+          <section className="panel">
+            <div className="panel-h">
+              <h2>Shopping list</h2>
+              <span className="see-link" onClick={() => navigate('/shopping')}>See all</span>
+            </div>
+            <div className="list-card" style={{ cursor: 'pointer' }} onClick={() => navigate('/shopping')}>
+              {shoppingPreview.map(item => (
+                <div key={item.id} className="list-row">
+                  <span style={{ flex: 1, minWidth: 0 }}>{item.name}</span>
+                  {item.quantity != null && (
+                    <span className="row-qty">{item.quantity}{item.unit ? ` ${item.unit}` : ''}</span>
+                  )}
+                </div>
+              ))}
+              {shoppingExtra > 0 && (
+                <div className="list-row" style={{ fontSize: 13, color: 'var(--text-muted)' }}>+{shoppingExtra} more</div>
+              )}
             </div>
           </section>
         )}

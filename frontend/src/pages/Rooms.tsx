@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { Fragment, useState, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, SensorHistory, SensorSeriesInfo } from '../api/client'
 import LineChart, { ChartSeries } from '../components/LineChart'
@@ -14,6 +14,14 @@ function toLocalInput(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
+
+// Quick ranges, each ending now. Picking one writes concrete from/to values,
+// so the URL keeps describing exactly what the charts show.
+const PRESETS = [
+  { key: 'today', label: 'Today', from: () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d } },
+  { key: '24h', label: '24 hours', from: () => new Date(Date.now() - 24 * 3600_000) },
+  { key: '7d', label: '7 days', from: () => new Date(Date.now() - 7 * 24 * 3600_000) },
+] as const
 
 export default function Rooms() {
   // The whole view lives in the query string: range and hidden series. Each
@@ -48,8 +56,31 @@ export default function Rooms() {
       ? toLocalInput(new Date(Math.max(Date.now() - 24 * 3600_000, Math.min(...starts) * 1000)))
       : defaults.from)
     next.set('to', defaults.to)
+    next.set('range', '24h')
     setParams(next, { replace: true })
   }, [available])
+
+  // A from/to with no preset named came from the pickers (or an older link).
+  const range = params.get('range') ?? (params.get('from') ? 'custom' : '24h')
+
+  const pickRange = (key: string) => {
+    const next = new URLSearchParams(params)
+    next.set('range', key)
+    const preset = PRESETS.find(p => p.key === key)
+    if (preset) {
+      next.set('from', toLocalInput(preset.from()))
+      next.set('to', toLocalInput(new Date()))
+    }
+    setParams(next)
+  }
+
+  const setBound = (key: 'from' | 'to', value: string) => {
+    if (!value) return
+    const next = new URLSearchParams(params)
+    next.set(key, value)
+    next.set('range', 'custom')
+    setParams(next)
+  }
 
   const update = (key: string, value: string) => {
     const next = new URLSearchParams(params)
@@ -121,19 +152,33 @@ export default function Rooms() {
       <div className="feed">
         <Thermostats />
 
-        {/* Full width rather than side by side: two datetime-locals in a 480px
-            column are too narrow to show the date and the clock together. */}
-        <section className="panel" style={{ padding: '12px 16px 4px' }}>
-          {([['From', start, 'from'], ['To', end, 'to']] as const).map(([label, value, key]) => (
-            <label key={key} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-              <span className="section-label" style={{ width: 40, margin: 0 }}>{label}</span>
-              <input
-                type="datetime-local" className="form-input"
-                style={{ flex: 1, background: 'var(--bg-inactive)', border: 'none' }} value={value}
-                onChange={e => update(key, e.target.value)}
-              />
-            </label>
-          ))}
+        <section className="panel" style={{ padding: '10px 16px 12px' }}>
+          <div className="seg" style={{ display: 'flex' }}>
+            {[...PRESETS.map(p => [p.key, p.label]), ['custom', 'Custom']].map(([key, label]) => (
+              <button
+                key={key}
+                className={range === key ? 'on' : ''}
+                style={{ flex: 1 }}
+                onClick={() => pickRange(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {range === 'custom' && (
+            <div className="range-custom">
+              {([['From', start, 'from'], ['To', end, 'to']] as const).map(([label, value, key], i) => (
+                <Fragment key={key}>
+                  {i > 0 && <i>→</i>}
+                  <label>
+                    <small>{label}</small>
+                    <input type="datetime-local" value={value} onChange={e => setBound(key, e.target.value)} />
+                  </label>
+                </Fragment>
+              ))}
+            </div>
+          )}
         </section>
 
         {metrics.map(metric => {
