@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     vacuum_day_off_time: str = "21:30"
     vacuum_goto_target_x: int = 25500
     vacuum_goto_target_y: int = 25500
+    # Vacation mode: the radiators drop to vacation_low_c at departure and go
+    # back to what they were vacation_preheat_hours before the return; the
+    # vacuum cleans once vacation_vacuum_lead_hours before the return.
+    vacation_low_c: float = 12.0
+    vacation_preheat_hours: float = 4.0
+    vacation_vacuum_lead_hours: float = 3.0
     day_off_codes: str = ".,V8,rv"
     # BTHome v2 temperature/humidity sensors, by MAC — set in .env. A room with
     # no MAC configured is simply not shown.

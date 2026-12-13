@@ -7,12 +7,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.database import init_db
 from app.core.timeseries import init_timeseries_db
-from app.routers import assistant, calendar, meals, picnic, recipes, sensors, shopping, spending, tasks, thermostats, vacuum
+from app.routers import assistant, calendar, meals, picnic, recipes, sensors, shopping, spending, tasks, thermostats, vacations, vacuum
 from app.services.ble_sensors import run_ble_sensor_loop
 from app.services.grocery_sync import run_grocery_sync_loop
 from app.services.ics_sync import run_ics_sync_loop
 from app.services.sensor_history import run_sensor_sampler_loop
 from app.services.shelly_trv import run_trv_poll_loop
+from app.services.vacation import run_vacation_loop
 from app.services.vacuum_scheduler import run_vacuum_scheduler_loop
 
 
@@ -26,6 +27,7 @@ async def lifespan(app: FastAPI):
     history_task = asyncio.create_task(run_sensor_sampler_loop())
     trv_task = asyncio.create_task(run_trv_poll_loop())
     grocery_task = asyncio.create_task(run_grocery_sync_loop())
+    vacation_task = asyncio.create_task(run_vacation_loop())
     yield
     sync_task.cancel()
     vacuum_task.cancel()
@@ -33,7 +35,8 @@ async def lifespan(app: FastAPI):
     history_task.cancel()
     trv_task.cancel()
     grocery_task.cancel()
-    for task in (sync_task, vacuum_task, sensor_task, history_task, trv_task, grocery_task):
+    vacation_task.cancel()
+    for task in (sync_task, vacuum_task, sensor_task, history_task, trv_task, grocery_task, vacation_task):
         try:
             await task
         except asyncio.CancelledError:
@@ -55,6 +58,7 @@ app.include_router(meals.router, prefix="/api/v1")
 app.include_router(shopping.router, prefix="/api/v1")
 app.include_router(calendar.router, prefix="/api/v1")
 app.include_router(vacuum.router, prefix="/api/v1")
+app.include_router(vacations.router, prefix="/api/v1")
 app.include_router(sensors.router, prefix="/api/v1")
 app.include_router(tasks.router, prefix="/api/v1")
 app.include_router(picnic.router, prefix="/api/v1")

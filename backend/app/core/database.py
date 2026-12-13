@@ -168,6 +168,20 @@ CREATE TABLE IF NOT EXISTS vacuum_overrides (
     clean_time TEXT,
     deleted INTEGER DEFAULT 0
 );
+
+-- Vacation mode. start_at/end_at are local 'YYYY-MM-DDTHH:MM' (departure,
+-- return). The vacuum overrides are written once when the vacation is saved;
+-- the heating is set once at departure (lowered) and once before the return
+-- (restored). snapshot is the JSON {room: target_C} taken before lowering.
+CREATE TABLE IF NOT EXISTS vacations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    start_at TEXT NOT NULL,
+    end_at TEXT NOT NULL,
+    snapshot TEXT NOT NULL DEFAULT '{}',
+    lowered INTEGER NOT NULL DEFAULT 0,
+    restored INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT DEFAULT (datetime('now'))
+);
 """
 
 

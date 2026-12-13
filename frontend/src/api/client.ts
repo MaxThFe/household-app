@@ -130,6 +130,12 @@ export interface CalendarEvent {
   notes: string
 }
 
+export interface Vacation {
+  id: number
+  start_at: string // local 'YYYY-MM-DDTHH:MM'
+  end_at: string
+}
+
 export interface AppConfig {
   user1_name: string
   user2_name: string
@@ -523,6 +529,19 @@ export const api = {
         method: 'POST',
         headers: authHeaders(),
       }),
+  },
+
+  vacations: {
+    list: (start: string, end: string) =>
+      request<Vacation[]>(`${BASE}/vacations?start=${start}&end=${end}`),
+    create: (start_at: string, end_at: string) =>
+      request<Vacation>(`${BASE}/vacations`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ start_at, end_at }),
+      }),
+    delete: (id: number) =>
+      request<void>(`${BASE}/vacations/${id}`, { method: 'DELETE', headers: authHeaders() }),
   },
 
   calendar: {
