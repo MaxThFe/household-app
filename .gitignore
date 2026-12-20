@@ -1,4 +1,6 @@
+.env
 backend/.env
+backend/.env.bak*
 backend/.env.test
 .claude/
 backend/data/*.db*
