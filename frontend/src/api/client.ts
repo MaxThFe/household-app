@@ -177,6 +177,18 @@ export interface ThermostatState {
   reachable: boolean
 }
 
+export interface LightRoom {
+  room: string
+  // Bulbs configured in the room, how many answered the last poll, and how
+  // many of those are on.
+  lights: number
+  reachable: number
+  on: number
+  // Average dimming %, of the bulbs that are on (or of all reachable ones
+  // while the room is off).
+  brightness: number | null
+}
+
 export interface SensorSeries {
   room: string
   metric: string
@@ -361,6 +373,17 @@ export const api = {
         method: 'PUT',
         headers: authHeaders(),
         body: JSON.stringify({ target_c: targetC }),
+      }),
+  },
+
+  lights: {
+    list: () => request<LightRoom[]>(`${BASE}/lights`),
+    // Setting a brightness also turns the room on.
+    set: (room: string, change: { on?: boolean; brightness?: number }) =>
+      request<void>(`${BASE}/lights/${encodeURIComponent(room)}`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify(change),
       }),
   },
 

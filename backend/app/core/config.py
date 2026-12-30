@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     trv_living_room_mac: str = ""
     trv_bedroom_mac: str = ""
     trv_kitchen_mac: str = ""
+    # WiZ Wi-Fi bulbs, controlled on the LAN: comma-separated bulb IPs per
+    # room. A room with none has no light control.
+    wiz_living_room_hosts: str = ""
+    wiz_bedroom_hosts: str = ""
+    wiz_kitchen_hosts: str = ""
     # Sensor history, kept in its own SQLite file.
     timeseries_path: str = "data/sensors.db"
     # Picnic (NL) for ordering the shopping list: one account per user, so an

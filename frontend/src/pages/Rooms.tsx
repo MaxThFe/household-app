@@ -2,6 +2,7 @@ import { Fragment, useState, useEffect, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api, SensorHistory, SensorSeriesInfo } from '../api/client'
 import LineChart, { ChartSeries } from '../components/LineChart'
+import { Lights } from '../components/Lights'
 import { Thermostats } from '../components/Thermostats'
 import { PageHeader } from '../components/ui'
 
@@ -238,6 +239,8 @@ export default function Rooms() {
             </section>
           )
         })}
+
+        <Lights />
       </div>
     </div>
   )
