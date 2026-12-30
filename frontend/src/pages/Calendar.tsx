@@ -130,7 +130,7 @@ function VacationModal({ vacation, initialDate, onClose, onSaved, header }: Vaca
         </div>
       </div>
       <p className="wd-none" style={{ margin: 0 }}>
-        No vacuuming and heating at 12 °C while away. The heating comes back on 4 h and the vacuum runs 3 h before you're back.
+        No vacuuming and heating at 12 °C while away, and the living room lights on from 8 to 11 pm. The heating comes back on 4 h and the vacuum runs 3 h before you're back.
       </p>
       {error && <p style={{ color: 'var(--danger, #c0392b)', fontSize: 14, marginTop: 8 }}>{error}</p>}
     </Modal>

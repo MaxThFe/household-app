@@ -152,6 +152,7 @@ export default function Rooms() {
 
       <div className="feed">
         <Thermostats />
+        <Lights />
 
         <section className="panel" style={{ padding: '10px 16px 12px' }}>
           <div className="seg" style={{ display: 'flex' }}>
@@ -239,8 +240,6 @@ export default function Rooms() {
             </section>
           )
         })}
-
-        <Lights />
       </div>
     </div>
   )

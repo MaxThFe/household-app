@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     vacation_low_c: float = 12.0
     vacation_preheat_hours: float = 4.0
     vacation_vacuum_lead_hours: float = 3.0
+    # While away, these lights are on between these times each evening.
+    vacation_lights_room: str = "Living room"
+    vacation_lights_on: str = "20:00"
+    vacation_lights_off: str = "23:00"
     day_off_codes: str = ".,V8,rv"
     # BTHome v2 temperature/humidity sensors, by MAC — set in .env. A room with
     # no MAC configured is simply not shown.

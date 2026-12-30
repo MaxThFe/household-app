@@ -144,3 +144,14 @@ def test_an_unreachable_valve_is_tried_again_without_retaking_the_snapshot(valve
     # Living room was already at 12 by the second round; the snapshot still has 20.
     assert json.loads(second["snapshot"]) == {"Living room": 20.0, "Bedroom": 17.0}
     assert targets == {"Living room": 12.0, "Bedroom": 12.0}
+
+
+def test_vacation_lights_are_on_from_eight_to_eleven_while_away():
+    trip = [{"start_at": "2026-12-20T10:00", "end_at": "2026-12-23T17:00"}]
+    wanted = lambda at: vacation.lights_wanted(trip, datetime.fromisoformat(at))
+    assert wanted("2026-12-19T21:00") is None  # not away yet: lights left alone
+    assert wanted("2026-12-21T19:59") is False
+    assert wanted("2026-12-21T20:00") is True
+    assert wanted("2026-12-21T22:59") is True
+    assert wanted("2026-12-21T23:00") is False
+    assert wanted("2026-12-23T21:00") is None  # back home

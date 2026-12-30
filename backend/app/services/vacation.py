@@ -9,6 +9,11 @@ temperature, remembering what each was on) and once a few hours before the
 return (back to what was remembered). Each step is flagged done in the database
 when every valve took it, so a restart neither skips nor repeats it, and a
 valve the gateway could not reach is simply tried again on the next round.
+
+While away, the living room lights come on in the evening and go off again
+(vacation_lights_on/off), so the flat looks lived in. Only the switch moments
+are acted on, so the lights can still be used from the app in between; outside
+a vacation the lights are never touched.
 """
 
 import asyncio
@@ -20,7 +25,7 @@ from datetime import date, datetime, timedelta
 import aiosqlite
 
 from app.core.config import settings
-from app.services import shelly_trv
+from app.services import shelly_trv, wiz_lights
 from app.services.vacuum_scheduler import get_cleaning_time_for_date
 
 logger = logging.getLogger(__name__)
@@ -150,14 +155,52 @@ async def check_heating(db: aiosqlite.Connection, now: datetime) -> None:
             await _restore(db, vacation)
 
 
+def lights_wanted(vacations: list[dict], now: datetime) -> bool | None:
+    """Whether the vacation lights should be on now, or None when nobody is away."""
+    if not any(parse(v["start_at"]) <= now < parse(v["end_at"]) for v in vacations):
+        return None
+    on = datetime.strptime(settings.vacation_lights_on, "%H:%M").time()
+    off = datetime.strptime(settings.vacation_lights_off, "%H:%M").time()
+    return on <= now.time() < off
+
+
+# What the lights were last switched to by this loop. Only a change is sent, so
+# the lights stay usable from the app between the switch moments; after a
+# restart the current state is sent once.
+_lights_sent: bool | None = None
+
+
+async def check_lights(db: aiosqlite.Connection, now: datetime) -> None:
+    global _lights_sent
+    rows = await db.execute_fetchall("SELECT start_at, end_at FROM vacations")
+    wanted = lights_wanted([dict(r) for r in rows], now)
+    if wanted is None or wanted == _lights_sent:
+        _lights_sent = wanted
+        return
+    room = settings.vacation_lights_room
+    try:
+        await wiz_lights.set_room(room, on=wanted)
+    except (wiz_lights.WizError, KeyError) as e:
+        logger.warning("Vacation: could not switch the %s lights: %s", room, e)
+        return  # Tried again next round.
+    _lights_sent = wanted
+    logger.info("Vacation: %s lights %s", room, "on" if wanted else "off")
+
+
 async def run_vacation_loop() -> None:
-    if not settings.shelly_gateway_host or not shelly_trv.trv_rooms():
+    heating = bool(settings.shelly_gateway_host and shelly_trv.trv_rooms())
+    lights = settings.vacation_lights_room in wiz_lights.light_rooms()
+    if not heating and not lights:
         return
     while True:
         try:
             async with aiosqlite.connect(settings.database_path) as db:
                 db.row_factory = aiosqlite.Row
-                await check_heating(db, datetime.now())
+                now = datetime.now()
+                if heating:
+                    await check_heating(db, now)
+                if lights:
+                    await check_lights(db, now)
         except Exception:
-            logger.exception("Vacation heating check failed")
+            logger.exception("Vacation check failed")
         await asyncio.sleep(CHECK_INTERVAL_SECONDS)
