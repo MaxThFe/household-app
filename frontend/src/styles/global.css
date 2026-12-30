@@ -1317,6 +1317,32 @@ input, textarea, select {
   opacity: 0.4;
 }
 
+/* Expand a room's lights into single bulbs */
+.chevron,
+.chevron-space {
+  width: 20px;
+  flex-shrink: 0;
+  margin-right: -6px;
+}
+
+.chevron {
+  height: 36px;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  transition: transform 0.15s;
+}
+
+.chevron.open {
+  transform: rotate(90deg);
+}
+
+.list-row.nested {
+  padding-left: 14px !important;
+}
+
 /* Groceries total */
 .big-total {
   padding: 16px 16px 4px;

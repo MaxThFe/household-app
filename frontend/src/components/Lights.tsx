@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, ReactNode } from 'react'
 import { api, LightRoom } from '../api/client'
 
 const STEP = 10
@@ -7,9 +7,12 @@ const MAX = 100
 // Taps settle for this long before going to the bulbs, so +++ is one write.
 const SEND_AFTER_MS = 600
 
+type Change = { on?: boolean; brightness?: number }
+
 /** WiZ lights, one row per room with bulbs. Renders nothing without any. */
 export function Lights() {
   const [rooms, setRooms] = useState<LightRoom[]>([])
+  const [open, setOpen] = useState<Set<string>>(new Set())
 
   // The backend serves its own cached poll, so this is cheap to repeat.
   const load = () => api.lights.list().then(setRooms).catch(() => {})
@@ -22,37 +25,101 @@ export function Lights() {
 
   if (rooms.length === 0) return null
 
+  const toggleOpen = (room: string) => setOpen(prev => {
+    const next = new Set(prev)
+    if (next.has(room)) next.delete(room)
+    else next.add(room)
+    return next
+  })
+
   return (
     <section className="panel">
       <div className="panel-h"><h2>Lights</h2></div>
       <div className="list-card">
-        {rooms.map(r => <LightRow key={r.room} light={r} onSent={load} />)}
+        {rooms.map(r => {
+          const expandable = r.bulbs.length > 1
+          const isOpen = expandable && open.has(r.room)
+          const status = r.reachable === 0 ? 'Not reachable'
+            : r.on === 0 ? 'Off'
+            : r.lights > 1 ? `${r.on} of ${r.lights} on`
+            : 'On'
+          const missing = r.reachable > 0 && r.reachable < r.lights ? ` · ${r.lights - r.reachable} not reachable` : ''
+          return (
+            <div key={r.room}>
+              {/* The room row always sets every bulb in it, even after single ones were changed. */}
+              <ControlRow
+                title={r.room}
+                status={status + missing}
+                on={r.on > 0}
+                brightness={r.brightness}
+                offline={r.reachable === 0}
+                send={change => api.lights.set(r.room, change)}
+                onSent={load}
+                leading={expandable
+                  ? (
+                    <button
+                      className={`chevron${isOpen ? ' open' : ''}`}
+                      aria-label={isOpen ? `Hide ${r.room} lights` : `Show ${r.room} lights`}
+                      aria-expanded={isOpen}
+                      onClick={() => toggleOpen(r.room)}
+                    >
+                      ›
+                    </button>
+                  )
+                  : <span className="chevron-space" />}
+              />
+              {isOpen && r.bulbs.map(b => (
+                <ControlRow
+                  key={b.name}
+                  title={b.name}
+                  status={!b.reachable ? 'Not reachable' : b.on ? 'On' : 'Off'}
+                  on={b.on}
+                  brightness={b.brightness}
+                  offline={!b.reachable}
+                  send={change => api.lights.setBulb(r.room, b.name, change)}
+                  onSent={load}
+                  leading={<span className="chevron-space" />}
+                  nested
+                />
+              ))}
+            </div>
+          )
+        })}
       </div>
     </section>
   )
 }
 
-function LightRow({ light: l, onSent }: { light: LightRoom; onSent: () => void }) {
+function ControlRow({ title, status, on, brightness: polled, offline, send, onSent, leading, nested }: {
+  title: string
+  status: string
+  on: boolean
+  brightness: number | null
+  offline: boolean
+  send: (change: Change) => Promise<void>
+  onSent: () => void
+  leading: ReactNode
+  nested?: boolean
+}) {
   // What has been dialled in or switched but not confirmed by a reload yet.
-  const [draft, setDraft] = useState<{ on?: boolean; brightness?: number } | null>(null)
+  const [draft, setDraft] = useState<Change | null>(null)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>()
 
   useEffect(() => () => clearTimeout(timer.current), [])
 
-  const isOn = draft?.on ?? (draft?.brightness !== undefined ? true : l.on > 0)
-  const brightness = draft?.brightness ?? l.brightness
-  const offline = l.reachable === 0
+  const isOn = draft?.on ?? (draft?.brightness !== undefined ? true : on)
+  const brightness = draft?.brightness ?? polled
 
-  const send = (change: { on?: boolean; brightness?: number }) => {
+  const submit = (change: Change) => {
     setSending(true)
-    api.lights.set(l.room, change)
+    send(change)
       .then(() => {
         setError(null)
         onSent()
       })
-      .catch(() => setError("Couldn't reach the lights"))
+      .catch(() => setError("Couldn't reach the light"))
       .finally(() => {
         setSending(false)
         setDraft(null)
@@ -66,42 +133,39 @@ function LightRow({ light: l, onSent }: { light: LightRoom; onSent: () => void }
     setDraft({ brightness: next })
     setError(null)
     clearTimeout(timer.current)
-    timer.current = setTimeout(() => send({ brightness: next }), SEND_AFTER_MS)
+    timer.current = setTimeout(() => submit({ brightness: next }), SEND_AFTER_MS)
   }
 
   const toggle = () => {
     clearTimeout(timer.current)
     setDraft({ on: !isOn })
     setError(null)
-    send({ on: !isOn })
+    submit({ on: !isOn })
   }
 
-  const status = offline ? 'Not reachable'
-    : !isOn ? 'Off'
-    : l.lights > 1 ? `${draft ? l.reachable : l.on} of ${l.lights} on`
-    : 'On'
-  const missing = !offline && l.reachable < l.lights ? ` · ${l.lights - l.reachable} not reachable` : ''
+  const lit = isOn && !offline
 
   return (
-    <div className="list-row" style={{ padding: '12px 0' }}>
+    <div className={`list-row${nested ? ' nested' : ''}`} style={{ padding: '12px 0' }}>
+      {leading}
       <div style={{ flex: 1, minWidth: 0 }}>
-        <p style={{ fontSize: 15, fontWeight: 500 }}>{l.room}</p>
+        <p style={{ fontSize: nested ? 14 : 15, fontWeight: 500 }}>{title}</p>
         <p className="row-sub" style={{ color: error ? 'var(--accent-red)' : undefined }}>
-          {error ?? (sending ? 'Setting…' : status + missing)}
+          {error ?? (sending ? 'Setting…' : draft ? (isOn ? 'On' : 'Off') : status)}
         </p>
       </div>
       <div className="stepper">
         <button aria-label="Dimmer" disabled={offline || !isOn || (brightness ?? MIN) <= MIN} onClick={() => nudge(-STEP)}>−</button>
-        <b style={{ color: isOn && !offline ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+        <b style={{ color: lit ? 'var(--text-primary)' : 'var(--text-muted)' }}>
           {brightness !== null && !offline ? `${brightness}%` : '–'}
         </b>
         <button aria-label="Brighter" disabled={offline || (isOn && (brightness ?? MAX) >= MAX)} onClick={() => nudge(STEP)}>+</button>
       </div>
       <button
-        className={`switch${isOn && !offline ? ' on' : ''}`}
+        className={`switch${lit ? ' on' : ''}`}
         role="switch"
-        aria-checked={isOn && !offline}
-        aria-label={`${l.room} lights`}
+        aria-checked={lit}
+        aria-label={`${title} light`}
         disabled={offline}
         onClick={toggle}
       >

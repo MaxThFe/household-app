@@ -2,7 +2,8 @@
 
 Each bulb takes JSON commands on the LAN directly, so no WiZ account is
 involved. Bulbs are listed by IP per room in .env; one switched off at the wall
-simply does not answer and counts as unreachable. UDP can drop a packet, so a
+simply does not answer and counts as unreachable. A room is switched as a
+whole, or one named bulb at a time. UDP can drop a packet, so a
 command is resent a few times before a bulb is given up on.
 
 The bulbs do not announce changes made from the WiZ app or a wall switch, so a
@@ -34,8 +35,11 @@ class WizError(Exception):
     """A bulb did not answer, or refused the command."""
 
 
-def light_rooms() -> dict[str, list[str]]:
-    """Room name -> bulb IPs, in display order; rooms without bulbs left out."""
+def light_rooms() -> dict[str, dict[str, str]]:
+    """Room name -> {bulb name: IP}, in display order; rooms without bulbs left out.
+
+    Each bulb is "Name=IP", or a bare IP, which is then named after its place.
+    """
     pairs = (
         (settings.wiz_living_room_hosts, "Living room"),
         (settings.wiz_bedroom_hosts, "Bedroom"),
@@ -43,9 +47,12 @@ def light_rooms() -> dict[str, list[str]]:
     )
     rooms = {}
     for raw, room in pairs:
-        hosts = [h.strip() for h in raw.split(",") if h.strip()]
-        if hosts:
-            rooms[room] = hosts
+        bulbs = {}
+        for i, entry in enumerate(e.strip() for e in raw.split(",") if e.strip()):
+            name, _, host = entry.rpartition("=")
+            bulbs[name.strip() or f"Light {i + 1}"] = host.strip()
+        if bulbs:
+            rooms[room] = bulbs
     return rooms
 
 
@@ -94,7 +101,18 @@ async def _call(host: str, method: str, params: dict | None = None) -> dict:
     return body.get("result") or {}
 
 
-def _room_state(room: str, hosts: list[str]) -> dict:
+def _bulb_state(name: str, host: str) -> dict:
+    pilot = _bulbs.get(host)
+    return {
+        "name": name,
+        "reachable": pilot is not None,
+        "on": bool(pilot and pilot.get("state")),
+        "brightness": pilot.get("dimming") if pilot else None,
+    }
+
+
+def _room_state(room: str, bulbs: dict[str, str]) -> dict:
+    hosts = list(bulbs.values())
     pilots = [_bulbs.get(host) for host in hosts]
     reachable = [p for p in pilots if p is not None]
     on = [p for p in reachable if p.get("state")]
@@ -107,12 +125,13 @@ def _room_state(room: str, hosts: list[str]) -> dict:
         "reachable": len(reachable),
         "on": len(on),
         "brightness": round(sum(dimmed) / len(dimmed)) if dimmed else None,
+        "bulbs": [_bulb_state(name, host) for name, host in bulbs.items()],
     }
 
 
 def get_lights() -> list[dict]:
     """Latest known state per configured room, in display order."""
-    return [_room_state(room, hosts) for room, hosts in light_rooms().items()]
+    return [_room_state(room, bulbs) for room, bulbs in light_rooms().items()]
 
 
 async def _poll_bulb(host: str) -> None:
@@ -125,7 +144,7 @@ async def _poll_bulb(host: str) -> None:
 
 
 async def _poll() -> None:
-    hosts = [host for hosts in light_rooms().values() for host in hosts]
+    hosts = [host for bulbs in light_rooms().values() for host in bulbs.values()]
     await asyncio.gather(*(_poll_bulb(host) for host in hosts))
 
 
@@ -141,11 +160,15 @@ async def run_wiz_poll_loop() -> None:
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
 
 
-async def set_room(room: str, on: bool | None = None, brightness: int | None = None) -> None:
-    """Switch every bulb in a room, and/or set its brightness (which also turns it on)."""
-    hosts = light_rooms().get(room)
-    if not hosts:
-        raise KeyError(room)
+async def set_room(
+    room: str, on: bool | None = None, brightness: int | None = None, bulb: str | None = None
+) -> None:
+    """Switch every bulb in a room (or just the named one), and/or set its
+    brightness, which also turns it on."""
+    bulbs = light_rooms().get(room)
+    if not bulbs or (bulb is not None and bulb not in bulbs):
+        raise KeyError(bulb or room)
+    hosts = [bulbs[bulb]] if bulb is not None else list(bulbs.values())
 
     params: dict = {}
     if brightness is not None:

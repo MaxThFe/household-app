@@ -11,10 +11,17 @@ OFF = {"state": False, "temp": 2700, "dimming": 20}
 
 
 def test_room_state_counts_on_and_unreachable_bulbs(monkeypatch):
-    monkeypatch.setattr(wiz_lights, "light_rooms", lambda: {"Living room": ["a", "b", "c"]})
+    monkeypatch.setattr(wiz_lights, "light_rooms", lambda: {"Living room": {"Window": "a", "Book shelf": "b", "Lamp": "c"}})
     monkeypatch.setattr(wiz_lights, "_bulbs", {"a": ON, "b": OFF, "c": None})
     assert wiz_lights.get_lights() == [
-        {"room": "Living room", "lights": 3, "reachable": 2, "on": 1, "brightness": 60}
+        {
+            "room": "Living room", "lights": 3, "reachable": 2, "on": 1, "brightness": 60,
+            "bulbs": [
+                {"name": "Window", "reachable": True, "on": True, "brightness": 60},
+                {"name": "Book shelf", "reachable": True, "on": False, "brightness": 20},
+                {"name": "Lamp", "reachable": False, "on": False, "brightness": None},
+            ],
+        }
     ]
 
 
@@ -27,7 +34,7 @@ def test_brightness_turns_the_room_on_despite_a_quiet_bulb(monkeypatch):
             raise WizError("no answer")
         return {"success": True}
 
-    monkeypatch.setattr(wiz_lights, "light_rooms", lambda: {"Living room": ["a", "b"]})
+    monkeypatch.setattr(wiz_lights, "light_rooms", lambda: {"Living room": {"Window": "a", "Book shelf": "b"}})
     monkeypatch.setattr(wiz_lights, "_bulbs", {"a": OFF, "b": OFF})
     monkeypatch.setattr(wiz_lights, "_call", fake_call)
     asyncio.run(wiz_lights.set_room("Living room", brightness=70))

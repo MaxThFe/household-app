@@ -48,8 +48,8 @@ class Settings(BaseSettings):
     trv_living_room_mac: str = ""
     trv_bedroom_mac: str = ""
     trv_kitchen_mac: str = ""
-    # WiZ Wi-Fi bulbs, controlled on the LAN: comma-separated bulb IPs per
-    # room. A room with none has no light control.
+    # WiZ Wi-Fi bulbs, controlled on the LAN: comma-separated bulbs per room,
+    # each "Name=IP" or a bare IP. A room with none has no light control.
     wiz_living_room_hosts: str = ""
     wiz_bedroom_hosts: str = ""
     wiz_kitchen_hosts: str = ""
