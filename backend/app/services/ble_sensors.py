@@ -203,11 +203,11 @@ async def run_ble_sensor_loop() -> None:
             await _scan(passive)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
             if passive:
                 logger.warning(
-                    "Passive BLE scan unavailable, falling back to active scanning",
-                    exc_info=True,
+                    "Passive BLE scan unavailable (%s), falling back to active scanning",
+                    exc,
                 )
                 passive = False
                 continue
