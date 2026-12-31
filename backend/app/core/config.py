@@ -81,6 +81,8 @@ class Settings(BaseSettings):
     live_max_seconds: int = 120
     gemini_api_key: str = ""
     gemini_live_model: str = "gemini-3.1-flash-live-preview"
+    # Sorts whole-day work events into days away and to-do reminders.
+    gemini_work_model: str = "gemini-3.5-flash-lite"
     gemini_voice: str = "Kore"
     openai_live_model: str = "gpt-realtime-2.1-mini"
     openai_voice: str = "marin"

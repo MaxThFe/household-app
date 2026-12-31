@@ -3,10 +3,12 @@
 import time
 from datetime import date
 
+import pytest
 from icalendar import Calendar
 
 from app.core.config import settings
-from app.services.ics_sync import _general_rows, _work_rows
+from app.services import ics_sync
+from app.services.ics_sync import Row, _general_rows, _work_rows
 
 FEED = """BEGIN:VCALENDAR\r
 VERSION:2.0\r
@@ -150,3 +152,40 @@ def test_work_feed_drops_unanswered_followed_and_ignored_events(monkeypatch):
         ("2026-09-22", "Group dinner"),
         ("2026-09-25", "Christmas Day"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_work_feed_drops_whole_day_reminders_but_keeps_timed_events(monkeypatch):
+    monkeypatch.setattr(settings, "gemini_api_key", "test")
+    asked = []
+
+    async def fake_reminders(titles):
+        asked.append(titles)
+        return {"Send BB application"}
+
+    monkeypatch.setattr(ics_sync, "_reminder_titles", fake_reminders)
+    rows = [
+        Row("a", "2026-09-23", None, None, 1, "Send BB application", ""),
+        Row("b", "2026-09-23", None, None, 1, "Conference Utrecht", ""),
+        Row("c", "2026-09-24", None, None, 1, "Conference Utrecht", ""),
+        Row("d", "2026-09-23", "18:00", "20:00", 0, "Send BB application", ""),
+    ]
+
+    kept = await ics_sync._drop_reminders(rows)
+
+    # Each whole-day title is asked about once; timed events are never touched.
+    assert asked == [["Conference Utrecht", "Send BB application"]]
+    assert [r.uid for r in kept] == ["b", "c", "d"]
+
+
+@pytest.mark.asyncio
+async def test_work_feed_keeps_whole_days_when_gemini_fails(monkeypatch):
+    monkeypatch.setattr(settings, "gemini_api_key", "test")
+
+    async def broken(titles):
+        raise RuntimeError("quota")
+
+    monkeypatch.setattr(ics_sync, "_reminder_titles", broken)
+    rows = [Row("a", "2026-09-23", None, None, 1, "Send BB application", "")]
+
+    assert await ics_sync._drop_reminders(rows) == rows

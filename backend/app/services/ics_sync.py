@@ -1,7 +1,8 @@
 import asyncio
+import json
 import logging
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from difflib import SequenceMatcher
@@ -207,6 +208,52 @@ def _work_rows(cal: Calendar, today: date | None = None) -> Iterator[Row]:
             yield row
 
 
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+REMINDER_PROMPT = """These are whole-day entries from Max's work calendar.
+Some mean he is away or busy all day (a conference, a trip, a holiday, a workshop).
+Others are to-do reminders parked on a date (send an application, submit a form).
+Return the titles that are reminders, exactly as given.
+
+{titles}"""
+
+
+async def _reminder_titles(titles: list[str]) -> set[str]:
+    """Ask Gemini which whole-day titles are to-dos rather than days away."""
+    async with httpx.AsyncClient() as client:
+        response = await client.post(
+            GEMINI_URL.format(model=settings.gemini_work_model),
+            headers={"x-goog-api-key": settings.gemini_api_key},
+            json={
+                "contents": [{"parts": [{"text": REMINDER_PROMPT.format(titles="\n".join(titles))}]}],
+                "generationConfig": {
+                    "responseMimeType": "application/json",
+                    "responseSchema": {"type": "ARRAY", "items": {"type": "STRING"}},
+                },
+            },
+            timeout=30,
+        )
+    response.raise_for_status()
+    text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+    return set(json.loads(text))
+
+
+async def _drop_reminders(rows: list[Row]) -> list[Row]:
+    """Drop whole-day work events that are to-dos; keep everything if unsure."""
+    titles = sorted({r.title for r in rows if r.all_day})
+    if not titles or not settings.gemini_api_key:
+        return rows
+    try:
+        reminders = await _reminder_titles(titles)
+    except Exception:
+        logger.exception("Could not sort whole-day work events; keeping them all")
+        return rows
+    return [r for r in rows if not (r.all_day and r.title in reminders)]
+
+
+async def _keep_all(rows: list[Row]) -> list[Row]:
+    return rows
+
+
 @dataclass(frozen=True)
 class IcsFeed:
     """One ICS feed, owning its own rows in calendar_events via `source`."""
@@ -215,6 +262,8 @@ class IcsFeed:
     url: str
     color: str
     rows: Callable[[Calendar], Iterator[Row]]
+    # A second pass over all rows, for filters that need a network call.
+    refine: Callable[[list[Row]], Awaitable[list[Row]]] = _keep_all
 
 
 def _feeds() -> list[IcsFeed]:
@@ -224,7 +273,7 @@ def _feeds() -> list[IcsFeed]:
     if settings.ics_general_url:
         feeds.append(IcsFeed("ics_general", settings.ics_general_url, MARGAUX_GENERAL_COLOR, _general_rows))
     if settings.ics_work_url:
-        feeds.append(IcsFeed("ics_work", settings.ics_work_url, MAX_COLOR, _work_rows))
+        feeds.append(IcsFeed("ics_work", settings.ics_work_url, MAX_COLOR, _work_rows, _drop_reminders))
     return feeds
 
 
@@ -236,7 +285,7 @@ async def _sync_feed(db: aiosqlite.Connection, feed: IcsFeed) -> None:
     cal = Calendar.from_ical(response.text)
     seen_uids: set[str] = set()
 
-    for row in feed.rows(cal):
+    for row in await feed.refine(list(feed.rows(cal))):
         seen_uids.add(row.uid)
         await db.execute(
             """
