@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -17,6 +18,9 @@ from app.services.speaker import run_speaker_loop
 from app.services.vacation import run_vacation_loop
 from app.services.vacuum_scheduler import run_vacuum_scheduler_loop
 from app.services.wiz_lights import run_wiz_poll_loop
+
+# Set up before anything logs, so lines from startup are not lost.
+logging.basicConfig(level=logging.INFO, format="%(message)s")
 
 
 @asynccontextmanager

@@ -64,7 +64,10 @@ class SpeakerChannel:
         self.heard_speech = asyncio.Event()
 
     def event(self, kind: Event, data: dict | None = None) -> None:
-        self.client.send_voice_assistant_event(kind, data or {})
+        try:
+            self.client.send_voice_assistant_event(kind, data or {})
+        except Exception:
+            pass  # the connection dropped; the conversation is ending anyway
 
     def end(self) -> None:
         self.mic.put_nowait(None)
@@ -127,14 +130,16 @@ async def run_speaker_loop(app) -> None:
     while True:
         client = APIClient(settings.speaker_host, 6053, None, client_info="ourhome")
         lost = asyncio.Event()
+        current: SpeakerChannel | None = None
 
         async def on_stop(expected: bool) -> None:
             lost.set()
+            if current is not None:
+                current.end()  # don't keep a model session open for nobody
 
         try:
             await client.connect(on_stop=on_stop, login=True)
             log.info("speaker: connected to %s", settings.speaker_host)
-            current: SpeakerChannel | None = None
 
             async def on_start(conversation_id, flags, audio_settings, wake_word) -> int | None:
                 nonlocal current
