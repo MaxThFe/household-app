@@ -62,6 +62,8 @@ class SpeakerChannel:
         self.reply = bytearray()
         self.said = ""
         self.heard_speech = asyncio.Event()
+        self.heard = ""
+        self.mic_stopped = False
 
     def event(self, kind: Event, data: dict | None = None) -> None:
         try:
@@ -73,7 +75,16 @@ class SpeakerChannel:
         self.mic.put_nowait(None)
 
     async def audio(self) -> AsyncIterator[bytes]:
-        while (chunk := await self.mic.get()) is not None:
+        silence = bytes(2 * assistant.SAMPLE_RATE // 10)  # 100 ms
+        while True:
+            try:
+                chunk = await asyncio.wait_for(self.mic.get(), 0.1)
+            except asyncio.TimeoutError:
+                if self.mic_stopped:
+                    yield silence  # so the model still hears that the user is done
+                continue
+            if chunk is None:
+                return
             yield _resample(chunk, MIC_RATE, assistant.SAMPLE_RATE).tobytes()
 
     async def send(self, message: dict) -> None:
@@ -82,9 +93,9 @@ class SpeakerChannel:
             self.heard_speech.set()
             self.event(Event.VOICE_ASSISTANT_STT_VAD_START)
         elif kind == "transcript":
-            self.event(Event.VOICE_ASSISTANT_STT_VAD_END)
-            self.event(Event.VOICE_ASSISTANT_STT_END, {"text": message["text"]})
-            self.event(Event.VOICE_ASSISTANT_INTENT_START)
+            # Told to the speaker only with the reply (in converse): the end of
+            # speech makes it stop the microphone, which must not end things early.
+            self.heard = message["text"]
         elif kind == "reply":
             self.said = message["text"]
         elif kind == "turn_done":
@@ -116,6 +127,9 @@ async def converse(client: APIClient, channel: SpeakerChannel, app) -> None:
         watchdog.cancel()
     if channel.reply:
         reply_id = keep_reply(to_flac(bytes(channel.reply)))
+        channel.event(Event.VOICE_ASSISTANT_STT_VAD_END)
+        channel.event(Event.VOICE_ASSISTANT_STT_END, {"text": channel.heard})
+        channel.event(Event.VOICE_ASSISTANT_INTENT_START)
         channel.event(Event.VOICE_ASSISTANT_INTENT_END)
         channel.event(Event.VOICE_ASSISTANT_TTS_START, {"text": channel.said})
         url = f"{settings.speaker_reply_base_url.rstrip('/')}/api/v1/assistant/speaker/{reply_id}.flac"
@@ -160,8 +174,12 @@ async def run_speaker_loop(app) -> None:
                 return 0  # 0 = send the audio over this API connection
 
             async def on_stop_run(aborted: bool) -> None:
-                if current is not None:
-                    current.end()
+                if current is None:
+                    return
+                if aborted:
+                    current.end()  # cancelled on the speaker: stop right away
+                else:
+                    current.mic_stopped = True  # done talking: carry on until the reply
 
             async def on_audio(data: bytes, *_) -> None:
                 if current is not None:
