@@ -13,6 +13,11 @@ from app.services import assistant, speaker
 
 def _fake_api():
     async def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/lights":
+            return httpx.Response(200, json=[{"room": "Living room", "bulbs": [
+                {"name": "Window", "reachable": True, "on": False, "brightness": 40}]}])
+        if req.method == "PUT":
+            return httpx.Response(204)
         if req.method == "GET":
             return httpx.Response(200, json={"categories": {"supermarket": [
                 {"id": 1, "name": "Milk", "quantity": 2.0, "unit": "l"}]}})
@@ -26,7 +31,7 @@ def _fake_api():
 @pytest.mark.asyncio
 async def test_the_model_gets_one_flat_list_of_tools_and_their_changes():
     async with _fake_api() as api, assistant.connect_tools(api) as tools:
-        assert {t["name"] for t in tools.tools} == {"add_items", "update_item", "remove_items"}
+        assert {t["name"] for t in tools.tools} == {"add_items", "update_item", "remove_items", "set_lights"}
         assert "$ref" not in json.dumps(tools.tools)  # inlined for the live models
         assert "id 1: Milk (2 l)" in tools.sections[0]
 
@@ -34,6 +39,8 @@ async def test_the_model_gets_one_flat_list_of_tools_and_their_changes():
         assert actions == ["Added 6 Eggs"]
         _, actions = await tools.call("remove_items", json.dumps({"ids": [1]}))
         assert actions == ["Removed Milk"]
+        _, actions = await tools.call("set_lights", json.dumps({"room": "Living room", "brightness": 30}))
+        assert actions == ["Turned the Living room lights to 30%"]
         output, actions = await tools.call("fly_to_mars", "{}")
         assert actions == [] and "unknown tool" in output
 

@@ -1,7 +1,7 @@
 """Experimental voice assistant: Bannister, for the household.
 
 A live speech-to-speech model hears the user and acts through tools. The tools
-come from MCP servers (right now just the shopping list, in mcp_shopping); at
+come from MCP servers (the shopping list and the lights, mcp_*.py); at
 the start of each conversation the assistant connects to every server, offers
 the model all their tools, and puts each server's instructions in the prompt.
 
@@ -36,6 +36,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from mcp import Client
 
 from app.core.config import settings
+from app.services.mcp_lights import lights_server
 from app.services.mcp_shopping import shopping_server
 
 log = logging.getLogger(__name__)
@@ -143,11 +144,12 @@ class Tools:
 @asynccontextmanager
 async def connect_tools(api: httpx.AsyncClient) -> AsyncIterator[Tools]:
     """Connects to every MCP server for one conversation."""
-    servers = {"Shopping list": await shopping_server(api)}
+    servers = {"Shopping list": await shopping_server(api), "Lights": await lights_server(api)}
     tools = Tools()
     async with AsyncExitStack() as stack:
         for name, server in servers.items():
-            await tools.add(name, await stack.enter_async_context(Client(server)))
+            if server is not None:  # e.g. no lights set up
+                await tools.add(name, await stack.enter_async_context(Client(server)))
         yield tools
 
 
