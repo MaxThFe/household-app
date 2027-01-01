@@ -13,6 +13,7 @@ from app.services.grocery_sync import run_grocery_sync_loop
 from app.services.ics_sync import run_ics_sync_loop
 from app.services.sensor_history import run_sensor_sampler_loop
 from app.services.shelly_trv import run_trv_poll_loop
+from app.services.speaker import run_speaker_loop
 from app.services.vacation import run_vacation_loop
 from app.services.vacuum_scheduler import run_vacuum_scheduler_loop
 from app.services.wiz_lights import run_wiz_poll_loop
@@ -30,6 +31,7 @@ async def lifespan(app: FastAPI):
     grocery_task = asyncio.create_task(run_grocery_sync_loop())
     vacation_task = asyncio.create_task(run_vacation_loop())
     wiz_task = asyncio.create_task(run_wiz_poll_loop())
+    speaker_task = asyncio.create_task(run_speaker_loop(app))
     yield
     sync_task.cancel()
     vacuum_task.cancel()
@@ -39,7 +41,8 @@ async def lifespan(app: FastAPI):
     grocery_task.cancel()
     vacation_task.cancel()
     wiz_task.cancel()
-    for task in (sync_task, vacuum_task, sensor_task, history_task, trv_task, grocery_task, vacation_task, wiz_task):
+    speaker_task.cancel()
+    for task in (sync_task, vacuum_task, sensor_task, history_task, trv_task, grocery_task, vacation_task, wiz_task, speaker_task):
         try:
             await task
         except asyncio.CancelledError:

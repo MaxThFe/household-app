@@ -87,6 +87,11 @@ class Settings(BaseSettings):
     openai_live_model: str = "gpt-realtime-2.1-mini"
     openai_voice: str = "marin"
     openai_transcription_model: str = "gpt-4o-mini-transcribe"  # shows what was heard
+    # The kitchen speaker (ESPHome ReSpeaker Lite): its IP, and the address it
+    # reaches this app at to fetch the spoken replies (the frontend's port).
+    # No host, no speaker.
+    speaker_host: str = ""
+    speaker_reply_base_url: str = ""
 
 
 settings = Settings()

@@ -1,8 +1,8 @@
-from fastapi import APIRouter, WebSocket
+from fastapi import APIRouter, HTTPException, Response, WebSocket
 from pydantic import BaseModel
 
 from app.core.config import settings
-from app.services import assistant
+from app.services import assistant, speaker
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
@@ -30,8 +30,17 @@ async def live_session(ws: WebSocket, user: str = ""):
     if not assistant.enabled():
         await ws.close(code=4503, reason="Assistant is not configured")
         return
-    await assistant.run(ws, ws.app, user)
+    await assistant.run(assistant.BrowserChannel(ws), ws.app)
     try:
         await ws.close()
     except RuntimeError:
         pass  # already closed by the browser
+
+
+@router.get("/speaker/{reply_id}.flac")
+async def speaker_reply(reply_id: str):
+    """A spoken reply, fetched by the kitchen speaker to play it."""
+    flac = speaker.replies.get(reply_id)
+    if flac is None:
+        raise HTTPException(status_code=404, detail="No such reply")
+    return Response(flac, media_type="audio/flac")

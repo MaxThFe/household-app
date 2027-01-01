@@ -16,6 +16,10 @@ dependencies = [
     "recurring-ical-events>=3.0",
     "openai>=3.37.0",
     "python-picnic-api2>=2.0.0",
+    "mcp>=2.4.1",
+    "aioesphomeapi>=46.28.0",
+    "soundfile>=0.14.0",
+    "numpy>=2.6.0",
 ]
 
 [build-system]
