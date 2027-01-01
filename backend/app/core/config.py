@@ -83,7 +83,7 @@ class Settings(BaseSettings):
     gemini_live_model: str = "gemini-3.1-flash-live-preview"
     # Sorts whole-day work events into days away and to-do reminders.
     gemini_work_model: str = "gemini-3.5-flash-lite"
-    gemini_voice: str = "Kore"
+    gemini_voice: str = "Charon"  # deep male; the butler manner is in the prompt
     openai_live_model: str = "gpt-realtime-2.1-mini"
     openai_voice: str = "marin"
     openai_transcription_model: str = "gpt-4o-mini-transcribe"  # shows what was heard
