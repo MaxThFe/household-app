@@ -52,9 +52,7 @@ A microphone button on the shopping list takes spoken commands ("add two litres 
 
 The browser only allows the microphone over HTTPS or on localhost.
 
-The assistant, Bannister, gets its tools from MCP servers running inside the backend (for now only the shopping list, `app/services/mcp_shopping.py`). Every server's tools are offered to the model as one list, and each server adds its own notes to the prompt.
-
-A kitchen speaker (an ESPHome ReSpeaker Lite) can be used instead of the phone: set `HT_SPEAKER_HOST` to its IP and `HT_SPEAKER_REPLY_BASE_URL` to where it reaches this app (e.g. `http://<server-ip>:8080`). The backend stays connected to it; after its wake word, the speaker streams its microphone to the same assistant and plays the reply, one question and one answer at a time.
+A kitchen speaker (ESPHome ReSpeaker Lite) works too: set `HT_SPEAKER_HOST` and `HT_SPEAKER_REPLY_BASE_URL` (where it reaches the app, e.g. `http://<server-ip>:8080`).
 
 ## Local development
 
