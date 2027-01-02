@@ -79,10 +79,12 @@ async def test_the_speaker_plays_the_reply_once_the_model_is_done(monkeypatch):
     assert kinds[-1] == Event.VOICE_ASSISTANT_RUN_END
     data = dict(client.events)
     assert data[Event.VOICE_ASSISTANT_STT_END] == {"text": "add milk"}
-    assert data[Event.VOICE_ASSISTANT_TTS_START] == {"text": "Added milk."}
     url = data[Event.VOICE_ASSISTANT_TTS_END]["url"]
     assert url.startswith("http://gaia:8080/api/v1/assistant/speaker/")
-    audio, rate = sf.read(io.BytesIO(speaker.replies[url.split("/")[-1].removesuffix(".flac")]))
+    reply = speaker.replies[url.split("/")[-1].removesuffix(".flac")]
+    streamed = b"".join([chunk async for chunk in reply.stream()])
+    assert len(streamed) == len(reply.flac)  # only the header's length field differs
+    audio, rate = sf.read(io.BytesIO(bytes(reply.flac)))
     assert rate == 48000 and len(audio) == 4800  # 0.1 s of speech
 
 

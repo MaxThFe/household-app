@@ -1,4 +1,5 @@
-from fastapi import APIRouter, HTTPException, Response, WebSocket
+from fastapi import APIRouter, HTTPException, WebSocket
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.core.config import settings
@@ -39,8 +40,9 @@ async def live_session(ws: WebSocket, user: str = ""):
 
 @router.get("/speaker/{reply_id}.flac")
 async def speaker_reply(reply_id: str):
-    """A spoken reply, fetched by the kitchen speaker to play it."""
-    flac = speaker.replies.get(reply_id)
-    if flac is None:
+    """A spoken reply, streamed to the kitchen speaker while the model speaks it."""
+    reply = speaker.replies.get(reply_id)
+    if reply is None:
         raise HTTPException(status_code=404, detail="No such reply")
-    return Response(flac, media_type="audio/flac")
+    # X-Accel-Buffering: nginx passes the stream on as it comes instead of buffering it.
+    return StreamingResponse(reply.stream(), media_type="audio/flac", headers={"X-Accel-Buffering": "no"})

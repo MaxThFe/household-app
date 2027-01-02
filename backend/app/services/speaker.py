@@ -3,13 +3,14 @@
 The backend keeps a connection to the speaker's native API. When its wake word
 fires, the speaker streams its microphone (16 kHz PCM) here and the
 conversation runs as on the phone, over a SpeakerChannel. One question, one
-answer: once the model has replied, the reply is encoded as FLAC and the
-speaker is told to fetch and play it from /api/v1/assistant/speaker/<id>.flac.
+answer: as soon as the model starts speaking, the speaker is told to fetch
+/api/v1/assistant/speaker/<id>.flac, which streams the reply as FLAC while the
+model is still producing it (it speaks at talking speed, so waiting for the
+whole reply would add its full length to the wait).
 The voice-assistant events sent along the way drive the speaker's LED ring.
 """
 
 import asyncio
-import io
 import logging
 import uuid
 from collections import OrderedDict
@@ -27,7 +28,7 @@ log = logging.getLogger(__name__)
 MIC_RATE = 16000
 NO_SPEECH_S = 8  # give up if nobody talks this long after the wake word
 
-replies: "OrderedDict[str, bytes]" = OrderedDict()  # id -> FLAC, the last few
+replies: "OrderedDict[str, Reply]" = OrderedDict()  # id -> reply, the last few
 
 
 def _resample(pcm: bytes, rate_in: int, rate_out: int) -> np.ndarray:
@@ -38,16 +39,69 @@ def _resample(pcm: bytes, rate_in: int, rate_out: int) -> np.ndarray:
     return np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x).astype(np.int16)
 
 
-def to_flac(pcm_24k: bytes) -> bytes:
-    """The model's speech as 48 kHz mono FLAC, the format the speaker announces in."""
-    out = io.BytesIO()
-    sf.write(out, _resample(pcm_24k, assistant.SAMPLE_RATE, 48000), 48000, format="FLAC")
-    return out.getvalue()
+class Reply:
+    """The model's speech, encoded as 48 kHz mono FLAC (what the speaker announces in)
+    while it comes in, for the speaker to stream."""
+
+    def __init__(self):
+        self.flac = bytearray()  # the file so far
+        self._pos = 0
+        self._last = 0  # the previous sample, to upsample smoothly across chunks
+        self._grew = asyncio.Event()
+        self.done = False
+        self._encoder = sf.SoundFile(self, "w", 48000, 1, format="FLAC", subtype="PCM_16")
+
+    # The file object the encoder writes to. On close it seeks back to fill in the
+    # length in the header, which a listener already streaming simply doesn't get.
+    def write(self, data) -> int:
+        data = bytes(data)
+        self.flac[self._pos:self._pos + len(data)] = data
+        self._pos += len(data)
+        self._grew.set()
+        return len(data)
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        self._pos = offset + (0, self._pos, len(self.flac))[whence]
+        return self._pos
+
+    def tell(self) -> int:
+        return self._pos
+
+    def read(self, n: int = -1) -> bytes:
+        return b""
+
+    def add(self, pcm_24k: bytes) -> None:
+        x = np.frombuffer(pcm_24k, dtype=np.int16).astype(np.float32)
+        if len(x):
+            out = np.empty(2 * len(x), dtype=np.float32)  # 24 -> 48 kHz
+            out[0::2] = (np.concatenate(([self._last], x[:-1])) + x) / 2
+            out[1::2] = x
+            self._last = x[-1]
+            self._encoder.write(out.astype(np.int16))
+
+    def finish(self) -> None:
+        if not self.done:
+            self.done = True
+            self._encoder.close()
+            self._grew.set()
+
+    async def stream(self) -> AsyncIterator[bytes]:
+        sent = 0
+        while True:
+            self._grew.clear()
+            if len(self.flac) > sent:
+                chunk = bytes(self.flac[sent:])
+                sent += len(chunk)
+                yield chunk
+            elif self.done:
+                return
+            else:
+                await self._grew.wait()
 
 
-def keep_reply(flac: bytes) -> str:
+def keep_reply(reply: Reply) -> str:
     reply_id = uuid.uuid4().hex
-    replies[reply_id] = flac
+    replies[reply_id] = reply
     while len(replies) > 5:
         replies.popitem(last=False)
     return reply_id
@@ -59,8 +113,7 @@ class SpeakerChannel:
     def __init__(self, client: APIClient):
         self.client = client
         self.mic: asyncio.Queue[bytes | None] = asyncio.Queue()
-        self.reply = bytearray()
-        self.said = ""
+        self.reply: Reply | None = None
         self.heard_speech = asyncio.Event()
         self.heard = ""
         self.mic_stopped = False
@@ -93,11 +146,9 @@ class SpeakerChannel:
             self.heard_speech.set()
             self.event(Event.VOICE_ASSISTANT_STT_VAD_START)
         elif kind == "transcript":
-            # Told to the speaker only with the reply (in converse): the end of
+            # Told to the speaker only once the model answers (send_audio): the end of
             # speech makes it stop the microphone, which must not end things early.
             self.heard = message["text"]
-        elif kind == "reply":
-            self.said = message["text"]
         elif kind == "turn_done":
             self.end()
         elif kind == "error":
@@ -105,7 +156,17 @@ class SpeakerChannel:
             self.end()
 
     async def send_audio(self, chunk: bytes) -> None:
-        self.reply += chunk
+        if self.reply is None:  # the model starts speaking: have the speaker play along
+            self.reply = Reply()
+            reply_id = keep_reply(self.reply)
+            self.event(Event.VOICE_ASSISTANT_STT_VAD_END)
+            self.event(Event.VOICE_ASSISTANT_STT_END, {"text": self.heard})
+            self.event(Event.VOICE_ASSISTANT_INTENT_START)
+            self.event(Event.VOICE_ASSISTANT_INTENT_END)
+            self.event(Event.VOICE_ASSISTANT_TTS_START, {"text": ""})
+            url = f"{settings.speaker_reply_base_url.rstrip('/')}/api/v1/assistant/speaker/{reply_id}.flac"
+            self.event(Event.VOICE_ASSISTANT_TTS_END, {"url": url})
+        self.reply.add(chunk)
 
 
 async def converse(client: APIClient, channel: SpeakerChannel, app) -> None:
@@ -125,15 +186,8 @@ async def converse(client: APIClient, channel: SpeakerChannel, app) -> None:
         await assistant.run(channel, app)
     finally:
         watchdog.cancel()
-    if channel.reply:
-        reply_id = keep_reply(to_flac(bytes(channel.reply)))
-        channel.event(Event.VOICE_ASSISTANT_STT_VAD_END)
-        channel.event(Event.VOICE_ASSISTANT_STT_END, {"text": channel.heard})
-        channel.event(Event.VOICE_ASSISTANT_INTENT_START)
-        channel.event(Event.VOICE_ASSISTANT_INTENT_END)
-        channel.event(Event.VOICE_ASSISTANT_TTS_START, {"text": channel.said})
-        url = f"{settings.speaker_reply_base_url.rstrip('/')}/api/v1/assistant/speaker/{reply_id}.flac"
-        channel.event(Event.VOICE_ASSISTANT_TTS_END, {"url": url})
+        if channel.reply is not None:
+            channel.reply.finish()
     channel.event(Event.VOICE_ASSISTANT_RUN_END)
 
 
