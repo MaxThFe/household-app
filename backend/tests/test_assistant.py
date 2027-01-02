@@ -11,7 +11,7 @@ from aioesphomeapi import VoiceAssistantEventType as Event
 from app.services import assistant, speaker
 
 
-def _fake_api():
+def _fake_api(posted=None):
     async def handler(req: httpx.Request) -> httpx.Response:
         if req.url.path == "/lights":
             return httpx.Response(200, json=[{"room": "Living room", "bulbs": [
@@ -22,6 +22,8 @@ def _fake_api():
             return httpx.Response(200, json={"categories": {"supermarket": [
                 {"id": 1, "name": "Milk", "quantity": 2.0, "unit": "l"}]}})
         if req.method == "POST":
+            if posted is not None:
+                posted.append(json.loads(req.content))
             return httpx.Response(201, json={"id": 7, **json.loads(req.content)})
         return httpx.Response(204)
 
@@ -30,13 +32,15 @@ def _fake_api():
 
 @pytest.mark.asyncio
 async def test_the_model_gets_one_flat_list_of_tools_and_their_changes():
-    async with _fake_api() as api, assistant.connect_tools(api) as tools:
+    posted = []
+    async with _fake_api(posted) as api, assistant.connect_tools(api) as tools:
         assert {t["name"] for t in tools.tools} == {"add_items", "update_item", "remove_items", "set_lights"}
         assert "$ref" not in json.dumps(tools.tools)  # inlined for the live models
         assert "id 1: Milk (2 l)" in tools.sections[0]
 
         _, actions = await tools.call("add_items", json.dumps({"items": [{"name": "Eggs", "quantity": 6}]}))
         assert actions == ["Added 6 Eggs"]
+        assert posted[0]["by_assistant"] is True  # shown as "added by Bannister"
         _, actions = await tools.call("remove_items", json.dumps({"ids": [1]}))
         assert actions == ["Removed Milk"]
         _, actions = await tools.call("set_lights", json.dumps({"room": "Living room", "brightness": 30}))

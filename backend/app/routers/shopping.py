@@ -72,8 +72,8 @@ async def add_shopping_item(
     body: ShoppingItemCreate, db=Depends(get_db), _=Depends(require_auth)
 ):
     cursor = await db.execute(
-        "INSERT INTO shopping_items (name, quantity, unit, store, is_manual) VALUES (?, ?, ?, ?, 1)",
-        (body.name, body.quantity, body.unit, body.store),
+        "INSERT INTO shopping_items (name, quantity, unit, store, is_manual) VALUES (?, ?, ?, ?, ?)",
+        (body.name, body.quantity, body.unit, body.store, 2 if body.by_assistant else 1),
     )
     item_id = cursor.lastrowid
     await db.commit()

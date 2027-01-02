@@ -240,6 +240,9 @@ function ShoppingRow({ item, onCheck, onEdit, pendingIds }: ShoppingRowProps) {
         {item.is_manual === 1 && !item.source_names && (
           <p className="row-sub">manually added</p>
         )}
+        {item.is_manual === 2 && !item.source_names && (
+          <p className="row-sub">added by Bannister</p>
+        )}
       </div>
       {item.quantity != null && (
         <p className="row-qty" style={{ cursor: 'pointer' }} onClick={() => onEdit(item)}>

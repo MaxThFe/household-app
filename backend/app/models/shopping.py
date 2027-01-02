@@ -6,6 +6,7 @@ class ShoppingItemCreate(BaseModel):
     quantity: float | None = None
     unit: str = ""
     store: str = ""
+    by_assistant: bool = False  # added by Bannister rather than by hand
 
 
 class ShoppingItemUpdate(BaseModel):
@@ -25,7 +26,7 @@ class ShoppingItemResponse(BaseModel):
     store: str
     source_recipe_id: int | None = None
     source_meal_id: int | None = None
-    is_manual: int
+    is_manual: int  # 0 from a meal, 1 by hand, 2 by Bannister
     added_at: str
     source_names: str | None = None
     section: str = "other"

@@ -63,7 +63,7 @@ async def shopping_server(api: httpx.AsyncClient) -> MCPServer:
         for item in items:
             body = item.model_dump(exclude_none=True)
             body = {k: v for k, v in body.items() if v != ""}
-            res = await api.post("/shopping", json=body)
+            res = await api.post("/shopping", json={**body, "by_assistant": True})
             ok = res.status_code == 201
             results.append({"name": item.name, "ok": ok, **({"id": res.json()["id"]} if ok else {})})
             if ok:

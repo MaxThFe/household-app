@@ -82,7 +82,7 @@ export interface ShoppingItem {
   store: string
   source_recipe_id: number | null
   source_meal_id: number | null
-  is_manual: number
+  is_manual: number  // 0 from a meal, 1 by hand, 2 by Bannister
   added_at: string
   source_names: string | null
   section: string
